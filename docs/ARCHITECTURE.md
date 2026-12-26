@@ -1,0 +1,120 @@
+# Architecture
+
+```
+ SEC 8-Ks ─┐
+ wires ────┤   store,      match to      Claude        check quote    risk rules     paper broker
+ FDA ──────┼─► dedupe ───► allowed ────► (no tools) ─► and ticker ──► (plain code) ─► or live MCP
+ trials ───┘               tickers                                                      │
+                                                          ledger ◄──────────────────────┘
+                                                            └─► daily report
+```
+
+## The central rule
+
+**Claude forms opinions. Plain code controls the money.**
+
+Articles are untrusted text, and anyone can publish a press release. The Claude call that reads them
+has no tools, no MCP servers and no account data. It returns a fixed-format signal: ticker,
+direction, confidence, horizon, an exact quote, and a reason. Code then drops any signal whose quote
+is not in the article or whose ticker was not matched to it. Code alone sets the size, applies the
+limits and sends the order.
+
+## Parts
+
+| File in `src/moonyz/` | Job |
+|---|---|
+| `sources/` | Fetch and parse each feed |
+| `universe.py` | Match articles to the tickers in `universe.csv` |
+| `analyst.py` | The only Claude call, and the checks on its answer |
+| `risk.py` | Every trading rule, as pure functions |
+| `broker/paper.py` | Simulated fills against real quotes |
+| `broker/live.py` | Real orders, with its own repeat of the critical checks |
+| `robinhood.py` | Sign-in, and the short list of MCP tools the program may call |
+| `ledger.py` | SQLite record of articles, signals, decisions, orders and fills |
+| `run.py` | The hourly cycle |
+
+## The hourly cycle
+
+At :35 every hour, day and night:
+
+1. Resolve unfinished orders, then check exits (market hours only). This comes first so a broken
+   feed cannot delay a stop-loss.
+2. Pull the feeds. New articles about an allowed ticker get their full text.
+3. Make **at most one** Claude call, covering up to 10 articles of 1,500 words. No relevant news
+   means no call. Extra articles wait for the next hour.
+4. Check exits again, then consider buys (market hours only). Overnight signals wait for the open
+   and face current prices.
+5. Write the report.
+
+If the computer was asleep, the next run picks up what is still in the feeds. PR Newswire lists only
+its newest 20 releases per feed, so a long sleep, or a very busy hour, loses some.
+
+## Limits
+
+Set in `config.toml` for a $500 account:
+
+- **Size:** $50 for large companies and ETFs; $25 for small caps, biotech, inverse ETFs and paper
+  shorts.
+- **Count:** 6 positions, at most 2 small cap or biotech and 1 inverse ETF. Paper shorts: 3 more.
+- **Buying:** $100 a day, from settled cash.
+- **Exits:** an 8% loss (15% for small caps and biotech), 15 trading days (5 for inverse ETFs), or
+  confident news the other way.
+- **Halts:** a 3% loss in a day stops buys for the day. A 10% fall from the peak stops buys until
+  `moonyz reset-halt`.
+- **Skipped:** news over 24 hours old, unless it came out after the last close; stale quotes; wide
+  spreads; prices under $3; halted stocks.
+
+## Betting on falling prices
+
+Real short selling needs a margin account with at least $2,000 at Robinhood, and Robinhood's agent
+documentation describes only long orders.
+
+- **Paper mode** simulates shorts on single companies, with an assumed borrow fee. They are reported
+  separately and never affect the simulated cash.
+- **Both modes** can buy an unleveraged inverse ETF (SH, PSQ or RWM) when at least five companies
+  have confident bad news within 24 hours and good news is at most half as common.
+- **The live broker** refuses shorts, and refuses to sell more than is held.
+
+## Threats and failures
+
+| What could happen | What stops it |
+|---|---|
+| An article tells Claude to trade | No tools; only matched tickers; size set in code |
+| A company hypes its own stock | Cannot be fully prevented. Allowed list, small sizes, and caution in the prompt limit the damage |
+| Claude invents a fact | The quote must appear word for word in the article |
+| Claude is given tools by a settings change | The answer is thrown away if any tool or MCP server was present |
+| An order's result is unclear | Marked unknown and looked up on the next run; never retried |
+| The same news twice | Order IDs are derived from the signal, so a repeat does nothing |
+| Robinhood and the ledger disagree | Trading stops until a person looks |
+| Sign-in expires, or a feed or quote is missing | No trade; listed under Problems in the report |
+| Live trading switched on by accident | Needs `mode = "live"` **and** a local `LIVE_UNLOCKED` file |
+| Secrets in a public repo | All private data lives outside the repo |
+
+## Known limits
+
+- **Paper trading tests the system, not the strategy.** If trades averaged +1% with an 8% standard
+  deviation, showing it reliably (80% power, 5% two-sided) would take about 500 independent trades.
+- **There is no backtest.** Claude may already know how past news turned out.
+- **Stop-losses are checked hourly,** and only while the computer is awake. Prices can also jump past
+  them, especially in biotech.
+- **Paper shorts flatter the result.** Many small caps are expensive or impossible to borrow.
+- **Unscheduled market closures** are not in the calendar; stale quotes stop trading on those days.
+- **Trial registry dates are updates,** not the day a trial stopped, so that news may be old.
+
+## Status
+
+| Part | State |
+|---|---|
+| News, matching, analyst, risk rules, ledger, paper broker | Built and tested |
+| SEC filings | Tested on sample data; needs `SEC_CONTACT` to run live |
+| Robinhood sign-in from Python | Written, not yet tried against Robinhood |
+| Robinhood quotes and orders | **Not mapped.** Robinhood shows its tool arguments only after sign-in, so `RobinhoodWire` refuses every call until they are recorded |
+
+## Going live
+
+- [ ] Robinhood tools mapped and quotes working
+- [ ] At least 6 weeks of paper trading with no mismatches, duplicate orders or broken limits
+- [ ] Decide whether Robinhood can hold stop orders for fractional shares, and use them if so
+- [ ] Deposit, then set `mode = "live"` and position sizes of $10 in `config.local.toml`
+- [ ] Create `~/.local/state/moonyz/LIVE_UNLOCKED`
+- [ ] After two clean weeks, move to full limits

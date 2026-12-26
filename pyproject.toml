@@ -1,0 +1,27 @@
+[project]
+name = "moonyz"
+version = "0.1.0"
+description = "News-driven trading agent: Claude forms opinions, plain code controls money."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = ["defusedxml", "httpx", "mcp>=1.12,<2", "pydantic>=2"]
+
+[project.scripts]
+moonyz = "moonyz.cli:main"
+
+[dependency-groups]
+dev = ["pytest", "ruff"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+ignore = ["BLE001"]  # broad catches sit at boundaries, where any failure means "do not trade"

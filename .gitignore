@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+dist/
+# Private data belongs in ~/.local/state/moonyz. These rules are a second line of defence.
+.env
+*.db
+*.db-*
+*.local.toml
+tokens.json
+client.json
+reports/
+LIVE_UNLOCKED
+STOP

@@ -1,0 +1,99 @@
+symbol,tier,sector,aliases
+AAPL,large,tech,Apple Inc
+MSFT,large,tech,Microsoft
+NVDA,large,tech,NVIDIA
+GOOGL,large,tech,Alphabet Inc|Google
+AMZN,large,consumer,Amazon.com
+META,large,tech,Meta Platforms
+AVGO,large,tech,Broadcom
+AMD,large,tech,Advanced Micro Devices
+INTC,large,tech,Intel Corp|Intel Corporation
+ORCL,large,tech,Oracle Corp|Oracle Corporation
+CRM,large,tech,Salesforce
+ADBE,large,tech,Adobe
+NOW,large,tech,ServiceNow
+QCOM,large,tech,Qualcomm
+TXN,large,tech,Texas Instruments
+MU,large,tech,Micron Technology
+CSCO,large,tech,Cisco Systems
+IBM,large,tech,IBM|International Business Machines
+TSLA,large,consumer,Tesla
+NFLX,large,consumer,Netflix
+DIS,large,consumer,Walt Disney
+HD,large,consumer,Home Depot
+LOW,large,consumer,Lowe's
+MCD,large,consumer,McDonald's
+SBUX,large,consumer,Starbucks
+NKE,large,consumer,NIKE
+WMT,large,consumer,Walmart
+COST,large,consumer,Costco
+TGT,large,consumer,Target Corp|Target Corporation
+PG,large,consumer,Procter & Gamble
+KO,large,consumer,Coca-Cola Co|Coca-Cola Company
+PEP,large,consumer,PepsiCo
+JPM,large,financial,JPMorgan Chase|JPMorganChase
+BAC,large,financial,Bank of America
+WFC,large,financial,Wells Fargo
+GS,large,financial,Goldman Sachs
+MS,large,financial,Morgan Stanley
+V,large,financial,Visa Inc
+MA,large,financial,Mastercard
+AXP,large,financial,American Express
+XOM,large,energy,ExxonMobil|Exxon Mobil
+CVX,large,energy,Chevron
+COP,large,energy,ConocoPhillips
+BA,large,industrial,Boeing
+CAT,large,industrial,Caterpillar Inc
+GE,large,industrial,GE Aerospace
+HON,large,industrial,Honeywell
+LMT,large,industrial,Lockheed Martin
+RTX,large,industrial,RTX Corp|RTX Corporation|Raytheon
+UPS,large,industrial,United Parcel Service
+UNH,large,health,UnitedHealth
+JNJ,large,health,Johnson & Johnson
+LLY,large,health,Eli Lilly
+MRK,large,health,Merck & Co|Merck Sharp & Dohme
+PFE,large,health,Pfizer
+ABBV,large,health,AbbVie
+ABT,large,health,Abbott Laboratories
+TMO,large,health,Thermo Fisher
+DHR,large,health,Danaher
+BMY,large,health,Bristol-Myers Squibb|Bristol Myers Squibb
+AMGN,large,health,Amgen
+GILD,large,health,Gilead Sciences|Kite Pharma
+VRTX,large,health,Vertex Pharmaceuticals
+REGN,large,health,Regeneron
+BIIB,large,health,Biogen
+MRNA,large,health,Moderna
+ALNY,small,biotech,Alnylam
+IONS,small,biotech,Ionis Pharmaceuticals
+EXEL,small,biotech,Exelixis
+HALO,small,biotech,Halozyme
+INSM,small,biotech,Insmed
+SRPT,small,biotech,Sarepta
+CRSP,small,biotech,CRISPR Therapeutics
+NTLA,small,biotech,Intellia
+BEAM,small,biotech,Beam Therapeutics
+ARWR,small,biotech,Arrowhead Pharmaceuticals
+AXSM,small,biotech,Axsome
+CYTK,small,biotech,Cytokinetics
+DNLI,small,biotech,Denali Therapeutics
+PTCT,small,biotech,PTC Therapeutics
+ACAD,small,biotech,ACADIA Pharmaceuticals|Acadia Pharmaceuticals
+BCRX,small,biotech,BioCryst
+RXRX,small,biotech,Recursion Pharmaceuticals
+NVAX,small,biotech,Novavax
+VKTX,small,biotech,Viking Therapeutics
+TGTX,small,biotech,TG Therapeutics
+KRYS,small,biotech,Krystal Biotech
+TVTX,small,biotech,Travere
+ARQT,small,biotech,Arcutis
+IOVA,small,biotech,Iovance
+TWST,small,biotech,Twist Bioscience
+IDYA,small,biotech,IDEAYA
+XBI,etf,biotech,
+IBB,etf,biotech,
+XLV,etf,health,
+SH,inverse,broad,
+PSQ,inverse,tech,
+RWM,inverse,small,

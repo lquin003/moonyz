@@ -1,0 +1,35 @@
+# Defaults, sized for a $500 account. Personal overrides go in
+# ~/.local/state/moonyz/config.local.toml, which never enters the repo.
+mode = "paper"            # "live" also needs the local unlock file
+
+[paper]
+starting_cash = 500.0
+slippage_pct = 0.05       # added to the ask, taken off the bid
+borrow_fee_annual_pct = { large = 3.0, small = 20.0, etf = 3.0 }   # assumed, for paper shorts
+
+[analyst]
+model = "claude-sonnet-5-6"
+auth = "subscription"     # or "api_key"
+max_budget_usd = 0.25     # per call, api_key only
+max_articles = 10
+max_words = 1500
+timeout_seconds = 240
+
+[limits]
+position_usd = { large = 50.0, etf = 50.0, small = 25.0, inverse = 25.0 }
+short_usd = 25.0
+max_positions = 6
+max_small = 2
+max_inverse = 1
+max_paper_shorts = 3
+max_daily_buys_usd = 100.0
+min_confidence = 0.7
+stop_pct = { large = 8.0, etf = 8.0, small = 15.0, inverse = 8.0 }
+max_hold_days = { large = 15, etf = 15, small = 15, inverse = 5 }   # trading days
+daily_loss_halt_pct = 3.0
+drawdown_halt_pct = 10.0
+max_news_age_hours = 24
+max_quote_age_seconds = 120
+max_spread_pct = { large = 0.5, etf = 0.5, small = 1.5, inverse = 0.5 }
+min_price = 3.0
+broad_min_companies = 5   # distinct companies with bad news in 24h before buying an inverse ETF
