@@ -95,7 +95,8 @@ documentation describes only long orders.
 - **Paper trading tests the system, not the strategy.** If trades averaged +1% with an 8% standard
   deviation, showing it reliably (80% power, 5% two-sided) would take about 500 independent trades.
 - **There is no backtest.** Claude may already know how past news turned out.
-- **Stop-losses are checked hourly,** and only while the computer is awake. Prices can also jump past
+- **Stop-losses are checked hourly,** and only while the computer is awake. Robinhood holds stop
+  orders for whole shares only, so it cannot guard these small fractional positions. Prices can also jump past
   them, especially in biotech.
 - **Paper shorts flatter the result.** Many small caps are expensive or impossible to borrow.
 - **Unscheduled market closures** are not in the calendar; stale quotes stop trading on those days.
@@ -107,14 +108,13 @@ documentation describes only long orders.
 |---|---|
 | News, matching, analyst, risk rules, ledger, paper broker | Built and tested |
 | SEC filings | Tested on sample data; needs `SEC_CONTACT` to run live |
-| Robinhood sign-in from Python | Written, not yet tried against Robinhood |
-| Robinhood quotes and orders | **Not mapped.** Robinhood shows its tool arguments only after sign-in, so `RobinhoodWire` refuses every call until they are recorded |
+| Robinhood sign-in, prices and account reading | Working against Robinhood |
+| Robinhood orders | Written from Robinhood's tool schemas and tested on a fake server. Locked, and never sent for real |
 
 ## Going live
 
-- [ ] Robinhood tools mapped and quotes working
+- [x] Robinhood tools mapped and quotes working
 - [ ] At least 6 weeks of paper trading with no mismatches, duplicate orders or broken limits
-- [ ] Decide whether Robinhood can hold stop orders for fractional shares, and use them if so
 - [ ] Deposit, then set `mode = "live"` and position sizes of $10 in `config.local.toml`
 - [ ] Create `~/.local/state/moonyz/LIVE_UNLOCKED`
 - [ ] After two clean weeks, move to full limits

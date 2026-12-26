@@ -76,7 +76,7 @@ def test_paper_shorts_do_not_use_up_long_slots(config):
 
 
 @pytest.mark.parametrize("s,approved", [
-    (signal(confidence=0.7), True), (signal(confidence=0.69), False),
+    (signal(confidence=0.65), True), (signal(confidence=0.64), False),
     (signal(direction="neutral"), False), (signal(hours=30), False)])
 def test_signal_gate(config, s, approved):
     assert risk.check_signal(s, quote(), book(), config.limits, NOON).approved is approved

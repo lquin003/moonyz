@@ -1,4 +1,5 @@
 """Real orders. Every check here repeats one made earlier, on purpose."""
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Protocol
@@ -14,7 +15,7 @@ class Wire(Protocol):
     def positions(self) -> dict[str, float]: ...
     def account(self) -> Account: ...
     def review(self, order: Order) -> str | None: ...  # a problem, or None
-    def place(self, order: Order) -> str: ...  # Robinhood's order reference
+    def place(self, order: Order) -> str | None: ...  # Robinhood's order reference, if known
     def find(self, order: Order, ref: str | None) -> Fill | str: ...
     # find returns a Fill, or "open", "cancelled" or "missing"
 
@@ -48,10 +49,17 @@ class LiveBroker:
     def reconcile(self, now: datetime) -> None:
         for row in self.ledger.unsettled_orders(self.mode):
             order = Order(**{k: row[k] for k in Order.model_fields})
-            self._settle(order, row["broker_ref"])
+            self._settle(order, row["broker_ref"], tries=1)
 
-    def _settle(self, order: Order, ref: str | None) -> str:
+    def _settle(self, order: Order, ref: str | None, tries: int = 6) -> str:
+        just_placed = tries > 1
         found = self.wire.find(order, ref)
+        while tries > 1 and found in ("open", "missing"):  # a new order takes a moment
+            time.sleep(1)
+            tries -= 1
+            found = self.wire.find(order, ref)
+        if found == "missing" and just_placed:
+            raise BrokerError(f"{order.symbol} order is not listed yet")
         if isinstance(found, Fill):
             if order.side == "sell" and abs(found.qty - order.qty) > 1e-6:
                 raise BrokerError(f"partial sale of {order.symbol} needs a manual check")

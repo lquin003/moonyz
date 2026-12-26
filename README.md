@@ -4,9 +4,8 @@ A trading agent that reads company news once an hour, asks Claude what it means,
 [Robinhood's MCP server](https://robinhood.com/us/en/support/articles/trading-with-your-agent/).
 Claude forms opinions; plain code controls the money.
 
-> **Status:** simulated trading only. Quotes need a Robinhood sign-in, and the translation to
-> Robinhood's tool arguments is not written yet, so no trade of any kind happens until it is.
-> See [Status](docs/ARCHITECTURE.md#status).
+> **Status:** simulated trading only, with real Robinhood prices. Live orders are written but locked,
+> and have never been tried with real money. See [Status](docs/ARCHITECTURE.md#status).
 
 This is a personal experiment, not financial advice. It has not been shown to make money. You can
 lose everything you put in the account.
@@ -35,9 +34,12 @@ uv run moonyz run --once
 |---|---|
 | `moonyz run --once` | One full cycle |
 | `moonyz report` | Today's trades, decisions, Claude usage and problems |
-| `moonyz stop` / `resume` | Block or allow all orders. While stopped, stop-losses don't run either |
+| `moonyz start` | Run in the background: once now, then hourly. Off again after a restart |
+| `moonyz start --always` | The same, and also start with the computer |
+| `moonyz kill` | End everything now, including a cycle in progress |
+| `moonyz status` | Whether it is running, and when it runs next |
+| `moonyz stop` / `resume` | Keep running but block, or allow, all orders. Stop-losses are blocked too |
 | `moonyz reset-halt` | Clear the 10% drawdown halt |
-| `moonyz install-timer` | Install the hourly systemd timer without starting it |
 
 Limits are in `config.toml` and allowed tickers in `universe.csv`. Personal overrides go in
 `~/.local/state/moonyz/config.local.toml`. Account data, tokens, trades and reports stay in that

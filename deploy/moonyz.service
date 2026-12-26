@@ -7,3 +7,4 @@ WorkingDirectory=@REPO@
 Environment=PATH=@CLAUDE@:/usr/local/bin:/usr/bin:/bin
 ExecStart=@REPO@/.venv/bin/moonyz run --once
 TimeoutStartSec=20min
+SuccessExitStatus=SIGTERM

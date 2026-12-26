@@ -1,20 +1,24 @@
 """Sign-in to Robinhood's MCP server, and the only tools this program may call on it."""
 import asyncio
 import json
+import logging
 import os
+import subprocess
 import time
 import webbrowser
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from datetime import UTC, datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import httpx
 from mcp import ClientSession
-from mcp.client.auth import OAuthClientProvider, TokenStorage
+from mcp.client.auth import OAuthClientProvider, OAuthTokenError, TokenStorage
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.auth import OAuthClientInformationFull, OAuthClientMetadata, OAuthToken
 
 from .broker.base import BrokerError
+from .models import Account, Fill, Order, Quote
 
 SERVER = "https://agent.robinhood.com/mcp/trading"
 TOKEN_URL = "https://api.robinhood.com/oauth2/token/"  # from the server's published metadata
@@ -22,8 +26,12 @@ CALLBACK = "http://localhost:8765/callback"
 
 READ_TOOLS = frozenset({
     "get_accounts", "get_portfolio", "get_equity_positions", "get_equity_quotes",
-    "get_equity_orders", "get_equity_tradability", "review_equity_order"})
+    "get_equity_orders", "review_equity_order"})
 ORDER_TOOLS = frozenset({"place_equity_order", "cancel_equity_order"})
+
+
+# The library logs sign-in failures with a full traceback; this module reports them in one line.
+logging.getLogger("mcp.client.auth").setLevel(logging.CRITICAL)
 
 
 class LoginNeeded(BrokerError):
@@ -91,36 +99,54 @@ async def _no_browser(url: str) -> None:
     raise LoginNeeded("Robinhood wants a new sign-in: run `moonyz login`")
 
 
-async def _open_browser(url: str) -> None:
-    print(f"\nOpen this address in your browser to sign in to Robinhood:\n\n{url}\n", flush=True)
-    webbrowser.open(url)
+class BrowserSignIn:
+    """Opens Robinhood's approval page and waits for the browser to bring back the code."""
 
+    def __init__(self, port: int = 8765):
+        self.port, self.state = port, None
 
-def _wait_for_callback() -> tuple[str, str | None]:
-    got: dict[str, list[str]] = {}
+    async def open(self, url: str) -> None:
+        self.state = parse_qs(urlparse(url).query)["state"][0]
+        print(f"\nOpen this address in your browser to sign in to Robinhood:\n\n{url}\n", flush=True)
+        windows = Path("/mnt/c/Windows/System32/rundll32.exe")
+        if windows.exists():  # under WSL, Linux has no browser to open
+            command = [windows, "url.dll,FileProtocolHandler", url]
+            await asyncio.to_thread(subprocess.run, command, check=False)
+        else:
+            webbrowser.open(url)
 
-    class Handler(BaseHTTPRequestHandler):
-        def do_GET(self):
-            query = parse_qs(urlparse(self.path).query)
-            if self.path.startswith("/callback") and ("code" in query or "error" in query):
-                got.update(query)
-            self.send_response(200)
-            self.end_headers()
-            self.wfile.write(b"moonyz: you can close this tab.")
+    async def callback(self) -> tuple[str, str | None]:
+        return await asyncio.to_thread(self.wait)
 
-        def log_message(self, *args):
-            pass  # the request line holds the sign-in code
+    def wait(self) -> tuple[str, str | None]:
+        got: dict[str, list[str]] = {}
+        expected = self.state
 
-    with HTTPServer(("127.0.0.1", 8765), Handler) as server:
-        while not got:
-            server.handle_request()
-    if "code" not in got:
-        raise LoginNeeded("the Robinhood sign-in was declined")
-    return got["code"][0], got.get("state", [None])[0]
+        class Handler(BaseHTTPRequestHandler):
+            timeout = 30
 
+            def do_GET(self):
+                query = parse_qs(urlparse(self.path).query)
+                text = b"moonyz: this tab is from an older sign-in. Use the newest one."
+                if query.get("state") == [expected] and ("code" in query or "error" in query):
+                    got.update(query)
+                    text = b"moonyz: approval received. You can close this tab."
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(text)
 
-async def _callback() -> tuple[str, str | None]:
-    return await asyncio.to_thread(_wait_for_callback)
+            def log_message(self, *args):
+                pass  # the request line holds the sign-in code
+
+        # Threads, because browsers also open idle connections that would block a single one.
+        with ThreadingHTTPServer(("127.0.0.1", self.port), Handler) as server:
+            server.timeout = 0.5
+            while not got:
+                server.handle_request()
+            time.sleep(0.5)  # let the browser receive its page
+        if "code" not in got:
+            raise LoginNeeded("the Robinhood sign-in was declined")
+        return got["code"][0], expected
 
 
 class Robinhood:
@@ -128,14 +154,15 @@ class Robinhood:
         self.folder, self.store = folder, Store(folder)
 
     async def _session(self, action, interactive: bool = False):
+        browser = BrowserSignIn()
         auth = OAuthClientProvider(
             server_url=SERVER, storage=self.store,
             client_metadata=OAuthClientMetadata(
                 client_name="moonyz", redirect_uris=[CALLBACK], scope="internal",
                 grant_types=["authorization_code", "refresh_token"], response_types=["code"],
                 token_endpoint_auth_method="none"),
-            redirect_handler=_open_browser if interactive else _no_browser,
-            callback_handler=_callback)
+            redirect_handler=browser.open if interactive else _no_browser,
+            callback_handler=browser.callback)
         async with httpx.AsyncClient(auth=auth, timeout=60, follow_redirects=True) as http, \
                 streamable_http_client(SERVER, http_client=http) as (read, write, _), \
                 ClientSession(read, write) as session:
@@ -153,6 +180,9 @@ class Robinhood:
                 error = error.exceptions[0]
             if isinstance(error, BrokerError):
                 raise error from None
+            if interactive and isinstance(error, OAuthTokenError):
+                raise LoginNeeded("Robinhood rejected the sign-in code. Run `moonyz login` again"
+                                  " and approve it in the newest tab only.") from None
             raise BrokerError(f"Robinhood connection failed: {type(error).__name__}") from group
 
     def tools(self, interactive: bool = False) -> list[dict]:
@@ -181,17 +211,106 @@ class Robinhood:
         return self._run(action)
 
 
+def _when(value: str) -> datetime:
+    parsed = datetime.fromisoformat(value)
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
 class RobinhoodWire:
     """Translates between moonyz and Robinhood's tool arguments.
 
-    Robinhood does not publish the argument schemas; they are visible only after sign-in. Until they
-    are recorded and mapped here, every method refuses, so nothing is ever sent on a guess.
+    A missing or surprising field raises, which stops trading for that run.
     """
 
     def __init__(self, client: Robinhood):
         self.client = client
+        self._account: str | None = None
 
-    def _unmapped(self, *args):
-        raise BrokerError("Robinhood tools are not mapped yet: sign in with `moonyz login` first")
+    def _data(self, tool: str, **arguments) -> dict:
+        return self.client.call(tool, arguments)["data"]
 
-    quotes = positions = account = review = place = find = _unmapped
+    def _pages(self, tool: str, key: str, **arguments) -> list[dict]:
+        rows, cursor = [], None
+        for _ in range(20):
+            page = self._data(tool, **arguments, **({"cursor": cursor} if cursor else {}))
+            rows += page.get(key) or []
+            cursor = page.get("next")
+            if not cursor:
+                return rows
+        raise BrokerError(f"{tool} returned too many pages")
+
+    @property
+    def account_number(self) -> str:
+        """The one account this agent may trade in. Every other account is ignored."""
+        if self._account is None:
+            ours = [a for a in self._data("get_accounts").get("accounts") or []
+                    if a["agentic_allowed"] is True]
+            if len(ours) != 1 or ours[0]["state"] != "active" or ours[0]["deactivated"]:
+                raise BrokerError("there is not exactly one active Robinhood agent account")
+            self._account = ours[0]["account_number"]
+        return self._account
+
+    def quotes(self, symbols: list[str]) -> dict[str, Quote]:
+        out = {}
+        for start in range(0, len(symbols), 20):
+            data = self._data("get_equity_quotes", symbols=symbols[start:start + 20])
+            for row in data.get("results") or []:
+                q = row["quote"]
+                if not (q["bid_price"] and q["ask_price"] and q["venue_bid_time"]
+                        and q["venue_ask_time"]):
+                    continue
+                out[q["symbol"]] = Quote(
+                    symbol=q["symbol"], bid=float(q["bid_price"]), ask=float(q["ask_price"]),
+                    time=min(_when(q["venue_bid_time"]), _when(q["venue_ask_time"])),
+                    halted=q["state"] != "active" or not q["has_traded"])
+        return out
+
+    def positions(self) -> dict[str, float]:
+        rows = self._pages("get_equity_positions", "positions",
+                           account_number=self.account_number)
+        return {r["symbol"]: float(r["quantity"]) for r in rows}
+
+    def account(self) -> Account:
+        number = self.account_number
+        portfolio = self._data("get_portfolio", account_number=number)
+        spendable = min(float(portfolio["cash"]),
+                        float(portfolio["buying_power"]["unleveraged_buying_power"]))
+        unsettled = next(float(a.get("unsettled_funds") or 0)
+                         for a in self._data("get_accounts")["accounts"]
+                         if a["account_number"] == number)
+        return Account(equity=float(portfolio["total_value"]),
+                       settled_cash=max(spendable - unsettled, 0.0))
+
+    def _order(self, order: Order) -> dict:
+        # Fractional shares are allowed only on market orders during regular hours.
+        return {"account_number": self.account_number, "symbol": order.symbol,
+                "side": order.side, "type": "market", "quantity": f"{order.qty:.6f}",
+                "time_in_force": "gfd", "market_hours": "regular_hours"}
+
+    def review(self, order: Order) -> str | None:
+        data = self._data("review_equity_order", **self._order(order))
+        if checks := data["order_checks"]:
+            return str(checks.get("alert_type", "unnamed alert"))
+        if data.get("customer_approval_required"):
+            return "Robinhood wants this order approved in its app"
+        return None
+
+    def place(self, order: Order) -> str | None:
+        # Robinhood refuses a second order with the same ref_id, a backstop against duplicates.
+        self.client.call("place_equity_order", {**self._order(order), "ref_id": order.client_id})
+        return None  # find() looks the order up by ref_id, whatever the reply looked like
+
+    def find(self, order: Order, ref: str | None) -> Fill | str:
+        rows = self._pages("get_equity_orders", "orders", account_number=self.account_number,
+                           symbol=order.symbol)
+        row = next((r for r in rows if r.get("ref_id") == order.client_id), None)
+        if row is None:
+            return "missing"
+        done = float(row["cumulative_quantity"] or 0)
+        if row["state"] not in ("filled", "partially_filled_rest_cancelled", "cancelled",
+                                "rejected", "failed", "voided"):
+            return "open"
+        if done <= 0:
+            return "cancelled"
+        return Fill(client_id=order.client_id, price=float(row["average_price"]), qty=done,
+                    fee=float(row["fees"] or 0), time=_when(row["last_transaction_at"]))

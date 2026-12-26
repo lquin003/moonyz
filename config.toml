@@ -23,7 +23,7 @@ max_small = 2
 max_inverse = 1
 max_paper_shorts = 3
 max_daily_buys_usd = 100.0
-min_confidence = 0.7
+min_confidence = 0.65
 stop_pct = { large = 8.0, etf = 8.0, small = 15.0, inverse = 8.0 }
 max_hold_days = { large = 15, etf = 15, small = 15, inverse = 5 }   # trading days
 daily_loss_halt_pct = 3.0
