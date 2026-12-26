@@ -34,6 +34,7 @@ uv run moonyz run --once
 |---|---|
 | `moonyz run --once` | One full cycle |
 | `moonyz report` | Today's trades, decisions, Claude usage and problems |
+| `moonyz news` | Today's news, with links and what moonyz did with each item |
 | `moonyz start` | Run in the background: once now, then hourly. Off again after a restart |
 | `moonyz start --always` | The same, and also start with the computer |
 | `moonyz kill` | End everything now, including a cycle in progress |

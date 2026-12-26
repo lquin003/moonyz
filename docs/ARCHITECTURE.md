@@ -81,6 +81,7 @@ documentation describes only long orders.
 |---|---|
 | An article tells Claude to trade | No tools; only matched tickers; size set in code |
 | A company hypes its own stock | Cannot be fully prevented. Allowed list, small sizes, and caution in the prompt limit the damage |
+| Old news is posted as if it were new | Checked twice: the article's age, and the date of the event itself. If the article gives no event date, no trade |
 | Claude invents a fact | The quote must appear word for word in the article |
 | Claude is given tools by a settings change | The answer is thrown away if any tool or MCP server was present |
 | An order's result is unclear | Marked unknown and looked up on the next run; never retried |
@@ -100,7 +101,8 @@ documentation describes only long orders.
   them, especially in biotech.
 - **Paper shorts flatter the result.** Many small caps are expensive or impossible to borrow.
 - **Unscheduled market closures** are not in the calendar; stale quotes stop trading on those days.
-- **Trial registry dates are updates,** not the day a trial stopped, so that news may be old.
+- **Trial registry dates are updates,** not the day a trial stopped. Entries that do not say when it
+  stopped are not traded, which is most of them.
 
 ## Status
 

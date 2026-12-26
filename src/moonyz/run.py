@@ -114,7 +114,8 @@ class Agent:
             for article in batch:
                 self.ledger.article_failed(article.id)
             return
-        signals, rejects = validate(reply.output, batch)
+        signals, rejects = validate(reply.output, batch,
+                                    self.config.limits.max_event_age_sessions)
         with self.ledger.atomic():
             for signal in signals:
                 self.ledger.add_signal(signal, now)

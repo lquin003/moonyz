@@ -57,9 +57,9 @@ class Claude:
 
 
 def answer(symbol="AAPL", direction="up", confidence=0.8, index=0,
-           quote="raised its full year guidance"):
+           quote="raised its full year guidance", event="2026-12-22"):
     return {"article": index, "symbol": symbol, "direction": direction, "confidence": confidence,
-            "horizon_days": 5, "quote": quote, "reason": "r"}
+            "horizon_days": 5, "event_date": event, "quote": quote, "reason": "r"}
 
 
 @pytest.fixture

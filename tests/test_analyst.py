@@ -35,3 +35,12 @@ def test_answer_accepted_only_when_claude_had_no_tools():
     assert parse_stream(stream(servers=({"name": "robinhood"},))).output is None
     assert parse_stream(stream(is_error=True)).output is None
     assert parse_stream("").output is None
+
+
+@pytest.mark.parametrize("event,kept", [
+    ("2026-12-22", True), ("2026-12-21", True),   # posted on Tuesday the 22nd
+    ("2026-12-18", False), ("2026-12-19", False),  # Friday, and Saturday: two sessions ago
+    ("", False), ("2027-03-01", False), ("last week", False)])
+def test_only_current_events_become_signals(event, kept):
+    signals, rejects = validate({"signals": [answer(event=event)]}, [article()])
+    assert bool(signals) is kept and bool(rejects) is not kept

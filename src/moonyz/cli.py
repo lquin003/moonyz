@@ -30,6 +30,7 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     for name, text in {
         "run": "run one cycle", "report": "print today's report",
+        "news": "print the news collected today",
         "start": "run in the background, every hour", "kill": "end all moonyz runs now",
         "status": "show whether it is running",
         "stop": "keep running but block all orders, including exits", "resume": "allow orders again",
@@ -69,7 +70,9 @@ def main() -> int:
         if command == "run":
             return run(folder, ledger)
         mode = load_config().mode
-        if command == "report":
+        if command == "news":
+            print(report.render_news(ledger, utcnow()))
+        elif command == "report":
             print(report.render(ledger, mode, utcnow()))
         else:
             ledger.set(f"halt:{mode}", None)

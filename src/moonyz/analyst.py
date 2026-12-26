@@ -6,8 +6,10 @@ import subprocess
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date, timedelta
 
 from .config import Analyst
+from .market import NY, sessions_between
 from .models import Article, Signal
 from .sources.base import make_id
 
@@ -25,6 +27,9 @@ conference appearances, or news about a similarly named company.
 - direction: the likely move from here, assuming the market has already had time to react.
 - confidence: the probability that the direction is right. Press releases are written to sound \
 good, and most news is priced in within minutes, so values above 0.7 should be rare.
+- event_date: the day this news first became public, as YYYY-MM-DD, taken from the article text. \
+An article can be posted days after the event it describes. If the text does not show when it \
+happened, use an empty string; never guess, and never assume it is the published date.
 - quote: one sentence or phrase of at least 20 characters, copied exactly from the article, that \
 best supports the signal.
 - reason: one or two plain sentences."""
@@ -33,12 +38,13 @@ SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["signals"],
     "properties": {"signals": {"type": "array", "items": {
         "type": "object", "additionalProperties": False,
-        "required": ["article", "symbol", "direction", "confidence", "horizon_days", "quote",
-                     "reason"],
+        "required": ["article", "symbol", "direction", "confidence", "horizon_days",
+                     "event_date", "quote", "reason"],
         "properties": {
             "article": {"type": "integer"}, "symbol": {"type": "string"},
             "direction": {"type": "string", "enum": ["up", "down", "neutral"]},
             "confidence": {"type": "number"}, "horizon_days": {"type": "integer"},
+            "event_date": {"type": "string"},
             "quote": {"type": "string"}, "reason": {"type": "string"}}}}},
 }
 
@@ -121,7 +127,20 @@ def _plain(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip().lower()
 
 
-def validate(output: dict, articles: list[Article]) -> tuple[list[Signal], list[str]]:
+def event_problem(value: str, article: Article, max_sessions: int) -> str | None:
+    """Why the event behind an article is not current, if it is not."""
+    if not value:
+        return "the article does not say when this happened"
+    event, posted = date.fromisoformat(value), article.published.astimezone(NY).date()
+    if event > posted + timedelta(days=1):
+        return f"event date {event} is after the article"
+    if sessions_between(event, posted) > max_sessions:
+        return f"old news: it happened on {event}, but was posted on {posted}"
+    return None
+
+
+def validate(output: dict, articles: list[Article],
+             max_event_sessions: int = 1) -> tuple[list[Signal], list[str]]:
     """Keep only signals the article supports. Returns the signals and the reasons for rejects."""
     signals, rejects = {}, []
     for raw in output.get("signals", []):
@@ -137,6 +156,8 @@ def validate(output: dict, articles: list[Article]) -> tuple[list[Signal], list[
             quote = _plain(raw["quote"])
             if len(quote) < 20 or quote not in _plain(f"{article.title} {article.body}"):
                 raise ValueError("quote is not in the article")
+            if problem := event_problem(raw["event_date"], article, max_event_sessions):
+                raise ValueError(problem)
             signal = Signal(
                 id=make_id(article.id, raw["symbol"]), article_id=article.id,
                 symbol=raw["symbol"], direction=raw["direction"], confidence=raw["confidence"],

@@ -11,6 +11,11 @@ dist/
 *.local.toml
 tokens.json
 client.json
+robinhood-tools.json
+run.lock
+*-news.md
+*-paper.md
+*-live.md
 reports/
 LIVE_UNLOCKED
 STOP

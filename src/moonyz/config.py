@@ -44,6 +44,7 @@ class Limits(Strict):
     daily_loss_halt_pct: float
     drawdown_halt_pct: float
     max_news_age_hours: float
+    max_event_age_sessions: int = Field(ge=0)
     max_quote_age_seconds: float
     max_spread_pct: dict[Tier, float]
     min_price: float

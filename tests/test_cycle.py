@@ -157,3 +157,16 @@ def test_broad_bad_news_buys_one_inverse_fund(make):
     held = t.ledger.positions("paper")
     assert [p.symbol for p in held if p.side == "long"] == ["SH"]
     assert sum(p.side == "short" for p in held) == 3
+
+
+def test_news_file_shows_headline_link_and_outcome(make):
+    other = article().model_copy(update={"title": "Local [bakery] opens", "body": "", "id": "b"})
+    t = make([article(), article("MSFT", hours=100), other], Claude(answer()))
+    t.market.prices = {"AAPL": 200.0}
+    t.agent.cycle()
+    path = report.write(t.ledger, "paper", NOON, t.folder)
+    text = path.with_name("2026-12-22-news.md").read_text()
+    ours, rest = text.split("## Everything else")
+    assert "3 items: 1 current and 1 old" in ours and "https://example.com/x" in ours
+    assert "AAPL up, 80% confident" in ours and "Trade: yes" in ours and "too old" in ours
+    assert "bakery" in rest and "bakery" not in ours

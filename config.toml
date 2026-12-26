@@ -29,6 +29,7 @@ max_hold_days = { large = 15, etf = 15, small = 15, inverse = 5 }   # trading da
 daily_loss_halt_pct = 3.0
 drawdown_halt_pct = 10.0
 max_news_age_hours = 24
+max_event_age_sessions = 1   # trading days between the event itself and the article about it
 max_quote_age_seconds = 120
 max_spread_pct = { large = 0.5, etf = 0.5, small = 1.5, inverse = 0.5 }
 min_price = 3.0
