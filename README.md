@@ -64,10 +64,7 @@ Put `uv run` in front of each, or activate `.venv` first.
 | `moonyz run --once` | One full cycle |
 | `moonyz report` | Today's trades, decisions, Claude usage and problems |
 | `moonyz news` | Today's news, with links and what moonyz did with each item |
-| `moonyz review` | Score all signals, simulate three approaches with $50,000 each, compare them with random picks, and write the dashboard |
-| `moonyz backtest` | Have Claude read the last 30 days of news, then do a review. Uses Claude; `--days` changes the period |
-| `moonyz download` | Save 10 years of SEC filings and daily prices for training. Takes hours; can be stopped and continued |
-| `moonyz learn` | Train and test a model without AI on a saved replay, then do a review |
+| `moonyz review` | Score the bot's signals, simulate three approaches with $50,000 each, compare them with random picks, and write the dashboard |
 | `moonyz start` | Run in the background: once now, then hourly. Off again after a restart |
 | `moonyz start --always` | The same, and also start with the computer |
 | `moonyz kill` | End everything now, including a cycle in progress |
@@ -76,6 +73,8 @@ Put `uv run` in front of each, or activate `.venv` first.
 | `moonyz reset-halt` | Clear the 10% drawdown halt |
 | `moonyz login` | Sign in to Robinhood |
 | `moonyz tools` | Save Robinhood's tool schemas to the private folder |
+
+Replays of past news and experimental models have their own command, in [research/](research/README.md).
 
 `kill` stops the program. `stop` leaves it running and collecting news, but nothing is bought or sold.
 
@@ -101,7 +100,7 @@ Everything private stays in `~/.local/state/moonyz`, outside the repo:
 | `tokens.json`, `client.json` | The Robinhood sign-in |
 | `moonyz.db` | Every article, signal, decision, order and fill (SQLite) |
 | `dashboard.html` | Scored recommendations and the simulations. Open it in a browser |
-| `research/` | Past news and Claude's saved answers, used by `moonyz backtest` |
+| `research/` | Past news, training data and results of the experiments |
 | `reports/` | Daily files: `DATE-paper.md` (or `DATE-live.md`) and `DATE-news.md` |
 
 The text of matched articles is sent to Claude. Account data is not.
@@ -133,8 +132,9 @@ More in [Known limits](docs/ARCHITECTURE.md#known-limits). Read
 ## Development
 
 ```bash
-uv run pytest          # no network or accounts needed
-uv run ruff check .
+uv run pytest                              # the bot; no network or accounts needed
+uv run --directory research pytest         # the experiments
+uv run ruff check .                        # both
 ```
 
 [CLAUDE.md](CLAUDE.md) has the working rules for this code, for people and for Claude Code.

@@ -1,7 +1,7 @@
 from datetime import timedelta
 
 import pytest
-from conftest import NOON, signal
+from samples import NOON, signal
 
 from moonyz import risk
 from moonyz.models import Account, Position, Quote

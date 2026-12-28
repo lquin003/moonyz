@@ -285,7 +285,7 @@ function summary(set, names) {
 }
 
 function recommendations(set, names, setName) {
-  const textIfEmpty = setName === "paper" ? "No signals yet. They appear once an hourly run finds current news about a ticker on the list." : "No replay yet. Run moonyz backtest.";
+  const textIfEmpty = setName === "paper" ? "No signals yet. They appear once an hourly run finds current news about a ticker on the list." : "No signals in this set yet.";
   return [heading("Recommendations"),
     explanation("Newest first. Confidence is the reader's own estimate and has not been shown to be accurate. Expected time is an estimate, capped by the rubric; no date is a promise of profit."),
     table([["Trade"], ["Score", "num"], ["Confidence", "num"], ["Risk"], ["Expected time"], ...names.map(name => [title(name)]), ["Result so far", "num"], ["News", "news"]],

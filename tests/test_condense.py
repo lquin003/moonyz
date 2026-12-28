@@ -1,5 +1,5 @@
 import pytest
-from conftest import article
+from samples import article
 
 from moonyz.condense import GAP, OPENING, condense, garbled, routine
 from moonyz.sources.base import to_text

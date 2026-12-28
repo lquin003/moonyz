@@ -5,7 +5,7 @@ import pytest
 from moonyz import cli
 
 
-@pytest.mark.parametrize("arguments", [[], ["backtest"], ["start"]])
+@pytest.mark.parametrize("arguments", [[], ["review"], ["start"]])
 def test_help_can_be_shown(arguments, monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["moonyz", *arguments, "--help"])
     with pytest.raises(SystemExit) as finished:

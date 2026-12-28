@@ -1,7 +1,7 @@
 from datetime import timedelta
 
 import pytest
-from conftest import NOON, Claude, answer, article
+from samples import NOON, Claude, answer, article
 
 from moonyz import report
 

@@ -1,32 +1,29 @@
-"""Past news, Claude's saved reading of it, and past prices. Never touches the trading ledger."""
+"""Past news and Claude's saved reading of it. Reads the trading ledger, and never writes to it."""
 import json
 import os
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from functools import partial
 from itertools import chain
 from pathlib import Path
 
-from .analyst import SYSTEM, AnalystError, Ask, Reply, ask_claude, build_prompt, validate
-from .condense import garbled, routine
-from .config import Config
-from .ledger import Ledger, article_from, model_from
-from .market import NY, session
-from .models import Article, Signal
-from .rubric import Bar
-from .sources import edgar
-from .sources.base import fetch, make_id, parse_time
-from .universe import universe
+from moonyz.analyst import SYSTEM, AnalystError, Ask, Reply, ask_claude, build_prompt, validate
+from moonyz.condense import garbled, routine
+from moonyz.config import Config
+from moonyz.ledger import Ledger, article_from
+from moonyz.models import Article, Signal
+from moonyz.prices import HOUR
+from moonyz.rubric import Seen
+from moonyz.sources import edgar
+from moonyz.sources.base import make_id, parse_time
+from moonyz.universe import universe
 
-MARKET = "SPY"  # what "beat the market" is measured against
-CHART = "https://query1.finance.yahoo.com/v8/finance/chart/"  # unofficial, and may stop working
 SUBMISSION_FILES = "https://data.sec.gov/submissions/"
 SUBMISSIONS = "https://data.sec.gov/submissions/CIK{:010d}.json"
-HOUR = timedelta(hours=1)
 MAX_FAILURES = 3
 # Companies that changed SEC registration number: the number they filed under before.
 FORMER_CIKS = {"XOM": 34088, "DIS": 1001039, "AVGO": 1649338}
@@ -43,54 +40,6 @@ This is a replay of past news. Judge each article as if the current time were it
 which is when it was first seen. Ignore any later date you have been given, including today's, and \
 do not treat an article as old or priced in because of it. Use nothing you know from after "read_at"."""
 REPLAY_VERSION = 2  # raise it when the text above changes, so past news is read again
-Seen = tuple[Signal, Article, datetime]  # and when the agent saw, or would have seen, the news
-
-
-def _finished_hour(stamp: int, opened: float | None, closed: float | None,
-                   now: datetime) -> Bar | None:
-    """One hour of regular trading, or None if it is outside those hours, unfinished or empty."""
-    start = datetime.fromtimestamp(stamp, UTC)
-    hours = session(start.astimezone(NY).date())
-    if not hours or not hours[0] <= start < hours[1] or start.minute != 30:
-        return None
-    end = min(start + HOUR, hours[1].astimezone(UTC))
-    return Bar(start, end, opened, closed) if opened and closed and end <= now else None
-
-
-def parse_bars(data: bytes, now: datetime) -> list[Bar]:
-    """Finished regular-session hours only. Yahoo adds a partial row for the current moment."""
-    # Yahoo sends each kind of price as a separate list, in the same order as the times.
-    result = json.loads(data)["chart"]["result"][0]
-    quote = result["indicators"]["quote"][0]
-    prices = zip(result.get("timestamp", []), quote.get("open", []), quote.get("close", []),
-                 strict=True)
-    bars = [_finished_hour(stamp, opened, closed, now) for stamp, opened, closed in prices]
-    return sorted((bar for bar in bars if bar), key=lambda bar: bar.start)
-
-
-def _symbol_bars(symbol: str, now: datetime) -> tuple[str, list[Bar], str | None]:
-    """Two years of hourly prices for one ticker, or the problem with getting them."""
-    try:
-        page = fetch(CHART + symbol, agent="Mozilla/5.0", params={"range": "2y", "interval": "1h"})
-        return symbol, parse_bars(page, now), None
-    except Exception as error:
-        return symbol, [], f"no prices for {symbol}: {type(error).__name__}"
-
-
-def fetch_bars(symbols: Iterable[str], now: datetime) -> tuple[dict[str, list[Bar]], list[str]]:
-    """Hourly prices by ticker, and a list of problems. The market is always included."""
-    # The market comes first. Without it nothing can be compared, and when the connection is down
-    # this gives up after one wait instead of one for every ticker.
-    market = _symbol_bars(MARKET, now)
-    if not market[1]:
-        return {}, [market[2] or f"no prices for {MARKET}"]
-
-    # The rest, four at a time.
-    others = sorted({*symbols} - {MARKET})
-    with ThreadPoolExecutor(4) as pool:
-        results = [market, *pool.map(partial(_symbol_bars, now=now), others)]
-    return ({symbol: bars for symbol, bars, _ in results if bars},
-            [problem for _, _, problem in results if problem])
 
 
 def next_run(published: datetime) -> datetime:
@@ -374,16 +323,3 @@ def ledger_articles(ledger: Ledger, since: datetime) -> list[tuple[Article, date
     collected = [(article_from(record), datetime.fromisoformat(record["seen"]))
                  for record in records]
     return [(article, seen) for article, seen in collected if article.published > since]
-
-
-def ledger_signals(ledger: Ledger) -> tuple[list[Seen], int]:
-    """Signals from the agent's own hourly runs, timed from when it really saw them."""
-    # Each signal with the article it came from.
-    signals = []
-    for record in ledger.rows("SELECT * FROM signals ORDER BY created, id"):
-        [article] = ledger.rows("SELECT * FROM articles WHERE id=?", record["article_id"])
-        signals.append((model_from(Signal, record), article_from(article),
-                        datetime.fromisoformat(record["created"])))
-
-    [analyzed] = ledger.rows("SELECT COUNT(*) AS total FROM articles WHERE status='analyzed'")
-    return signals, analyzed["total"]

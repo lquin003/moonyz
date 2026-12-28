@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 
 import pytest
-from conftest import article
+from samples import article
 
 from moonyz.models import Article
 from moonyz.sources import edgar, fda

@@ -5,10 +5,10 @@ from datetime import datetime
 from pathlib import Path
 
 from .config import REPO, Config
-from .history import MARKET, Seen
 from .market import NY
 from .null import compare
-from .rubric import Bar, Profile, Recommendation, Rubric, score
+from .prices import MARKET
+from .rubric import Bar, Profile, Recommendation, Rubric, Seen, score
 from .simulate import Result, Trade, every_call, outcome, simulate, wilson
 
 # Score ranges shown separately. The end of each is not included.

@@ -10,13 +10,15 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from .history import CHART, MARKET, past_filings, research_folder
-from .market import NY
-from .models import Article
-from .sources import edgar
-from .sources.base import fetch
-from .sources.edgar import ENCODED
-from .universe import universe
+from moonyz.market import NY
+from moonyz.models import Article
+from moonyz.prices import CHART, MARKET
+from moonyz.sources import edgar
+from moonyz.sources.base import fetch
+from moonyz.sources.edgar import ENCODED
+from moonyz.universe import universe
+
+from .history import past_filings, research_folder
 
 PAUSE = 0.3           # seconds between filings, on top of the wait in edgar._get
 WAITS = (5, 30, 120)  # seconds before each new try

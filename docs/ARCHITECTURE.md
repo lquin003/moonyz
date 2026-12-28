@@ -35,10 +35,11 @@ limits and sends the order.
 | `run.py` | The hourly cycle |
 | `rubric.py`, `simulate.py` | Score signals and replay them, as pure functions |
 | `null.py` | Random trades to compare the simulations with, also pure |
-| `textmodel.py`, `lab.py` | The reader without AI, and how it is trained and tested |
-| `archive.py` | Slow download of years of filings and daily prices, for training |
-| `history.py` | Past news, saved Claude answers and past prices |
-| `dashboard.py`, `dashboard.html` | The recommendations page |
+| `prices.py` | Past hourly prices, for scoring and simulating |
+| `review.py`, `dashboard.py`, `dashboard.html` | The recommendations page |
+
+Replays of past news, training data and experimental models are a separate project in
+[`research/`](../research/README.md). It uses the code above, and nothing above uses it.
 
 ## What Claude is shown
 
@@ -107,45 +108,16 @@ from trading: it reads the ledger, never writes to it, and has no access to a br
    freshness, and how much of the move has already happened. The same signal and prices always give
    the same score. Claude's own answer can vary, so it is saved once and reused.
 2. **Simulate.** `simulate.py` trades the scores under a moderate, an aggressive and an ultra
-   aggressive profile, each with $50,000 of simulated cash. The bot's own paper account is separate. Entries are at the next hourly open and exits at an hourly close.
+   aggressive profile, each with $50,000 of simulated cash. The bot's own paper account is separate.
+   Entries are at the next hourly open and exits at an hourly close.
 3. **Compare with luck.** `null.py` swaps every trade for a random ticker of the same tier, keeping
    the dollars, direction, entry time and holding time, and repeats that 10,000 times with a fixed
    seed. A second version also picks random days.
 4. **Show.** `dashboard.py` writes `dashboard.html` to the private folder.
 
-`moonyz backtest` first collects past 8-Ks, plus other matched news already in the ledger, and has
-Claude read them once. It makes several Claude calls, outside the hourly cycle. No batch holds two
-articles about one ticker, because the later one could reveal the outcome of the first. Claude is told
-to judge each article as of the hour it would have been seen, since it can see today's real date.
-
 Weights and profiles are in `rubric.toml`. The weights were set by judgement before any
 results were seen. The profiles were replaced once afterwards, because the conservative one never traded.
 Changing them to improve a replay of a few dozen signals would only fit noise.
-
-### Which model may read the past
-
-A model that was trained on a period may remember what happened in it. `backtest` therefore refuses a
-period that starts before the model's training data ends (`TRAINED_BEFORE` in `history.py`). For a
-full year, use an older model: `moonyz backtest --days 365 --model claude-opus-4-6`. Answers are kept
-per model, and a run that stops partway continues where it left off.
-
-The ticker list was chosen in December 2026, so it leaves out companies that did badly enough to drop
-from view. That flatters profits over a past year, but not the comparison with random picks, which
-draws from the same list.
-
-### The reader without AI
-
-`moonyz learn` trains a model that uses no AI when it runs. It asks fixed yes-or-no questions of each
-article (was guidance raised, did the trial fail, who left), counts rising and falling figures, and
-looks at how far the price has already moved. Logistic regression sets the weight of each answer.
-
-- **`opus`** learns to repeat the calls of the Claude model that read the same articles.
-- **`market`** learns which articles were followed by the stock beating the market over 10 sessions.
-
-Each month is judged by a version trained only on earlier months, and `market` only on results that
-were already in. The questions and settings were fixed before any of the year's results were seen.
-The final weights are saved, and only applied to news from after they were trained. It is a research
-tool: it does not feed the hourly cycle and cannot trade.
 
 Prices come from Yahoo's unofficial chart service, which may stop working. Only ticker symbols are
 sent.
@@ -170,7 +142,7 @@ sent.
 
 - **Paper trading tests the system, not the strategy.** If trades averaged +1% with an 8% standard
   deviation, showing it reliably (80% power, 5% two-sided) would take about 500 independent trades.
-- **The replay is not proof either.** `moonyz backtest` covers about a month, mostly SEC filings, and
+- **The replay is not proof either.** The `backtest` in `research/` covers about a month, mostly SEC filings, and
   uses hourly prices with assumed costs. It is only fair for news from after the model's training data
   ends (October 2026 for Sonnet 5.6), or Claude may already know how it turned out.
 - **Stop-losses are checked hourly,** and only while the computer is awake. Robinhood holds stop

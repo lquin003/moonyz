@@ -1,0 +1,105 @@
+"""The research commands. They never trade, and write only to `research/` in the private folder."""
+import argparse
+import sys
+from pathlib import Path
+
+from moonyz.config import load_config, load_env, state_dir
+from moonyz.ledger import Ledger
+from moonyz.market import utcnow
+from moonyz.prices import Prices, all_prices
+from moonyz.review import own_signals, write_dashboard
+
+from . import archive, history, lab
+
+
+def learn(folder: Path, ledger: Ledger, teacher: str) -> int:
+    """Train the no-AI model on a saved replay, then review everything with it."""
+    if teacher not in history.replays(folder):
+        raise RuntimeError(f"no saved replay by {teacher}: "
+                           f"run moonyz-research backtest --model {teacher}")
+    now = utcnow()
+    prices = all_prices(now)
+    print(lab.describe(lab.learn(folder, teacher, prices[0], now)), flush=True)
+    return review(folder, ledger, [], prices)
+
+
+def review(folder: Path, ledger: Ledger, problems: list[str], prices: Prices | None = None) -> int:
+    """Compare the bot's own signals with each replay and each no-AI model, on one page."""
+    now = utcnow()
+    prices = prices or all_prices(now)
+
+    # The bot's own signals, then each replay of past news.
+    sets = own_signals(ledger)
+    for model in history.replays(folder):
+        signals, count = history.past_signals(folder, model)
+        if signals:
+            first = min(article.published for _, article, _ in signals)
+            sets[model] = (f"Replay since {first:%b %Y}, read by {model}", signals, count)
+
+    # The no-AI model, on months it had not seen and on news from after it was trained.
+    for kind, (signals, count) in lab.tested_signals(folder).items():
+        sets[f"tested-{kind}"] = (f"{lab.KINDS[kind]}, unseen months", signals, count)
+    for kind, (signals, count) in lab.live_signals(folder, ledger, prices[0]).items():
+        if signals:
+            sets[f"live-{kind}"] = (f"{lab.KINDS[kind]}, new news", signals, count)
+    return write_dashboard(history.research_folder(folder), sets, prices, problems, now)
+
+
+def backtest(folder: Path, ledger: Ledger, days: int, model: str | None) -> int:
+    """Have Claude read past news, with another model than the bot's own if one is given."""
+    config = load_config()
+    if model:
+        analyst = config.analyst.model_copy(update={"model": model})
+        config = config.model_copy(update={"analyst": analyst})
+    problems = history.collect(folder, ledger, config, load_env(), utcnow(), days)
+    return review(folder, ledger, problems)
+
+
+def download(folder: Path, years: int) -> int:
+    problems = archive.download(folder, load_env(), utcnow(), years)
+    print("\n".join([*problems, f"{len(archive.saved_filings(folder))} filings saved"]))
+    return 1 if problems else 0
+
+
+COMMANDS = {
+    "review": "compare the bot's signals with the replays and models, on a separate dashboard",
+    "backtest": "have Claude read past news once, then do a review (uses Claude)",
+    "learn": "train and test the no-AI model on a saved replay, then do a review",
+    "download": "save years of SEC filings and daily prices for training (takes hours)"}
+
+
+def read_arguments() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="moonyz-research")
+    commands = parser.add_subparsers(dest="command", required=True)
+    options = {name: commands.add_parser(name, help=text) for name, text in COMMANDS.items()}
+
+    # Options that only some commands have.
+    options["backtest"].add_argument("--days", type=int, default=30, help="how far back to look")
+    options["backtest"].add_argument(
+        "--model", help="read with this model instead of the bot's own; one trained before the "
+                        "period starts")
+    options["download"].add_argument("--years", type=int, default=10, help="how far back to go")
+    options["learn"].add_argument("--teacher", default="claude-opus-4-6",
+                                  help="whose saved replay to learn from")
+    return parser.parse_args()
+
+
+def main() -> int:
+    arguments, folder = read_arguments(), state_dir()
+    ledger = Ledger(folder / "moonyz.db")
+    actions = {
+        "review": lambda: review(folder, ledger, []),
+        "backtest": lambda: backtest(folder, ledger, arguments.days, arguments.model),
+        "learn": lambda: learn(folder, ledger, arguments.teacher),
+        "download": lambda: download(folder, arguments.years)}
+
+    # Expected problems are shown in one line, without a traceback.
+    try:
+        return actions[arguments.command]()
+    except RuntimeError as error:
+        print(error, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

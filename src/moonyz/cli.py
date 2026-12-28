@@ -1,19 +1,17 @@
 import argparse
 import json
 import sys
-from datetime import datetime
 from pathlib import Path
 
-from . import archive, dashboard, history, lab, report, service
+from . import report, service
 from .broker.live import LiveBroker
 from .broker.paper import PaperBroker
 from .config import load_config, load_env, state_dir
 from .ledger import Ledger
 from .market import utcnow
+from .review import review
 from .robinhood import Robinhood, RobinhoodWire
-from .rubric import Bar, load_rubric
 from .run import Agent
-from .universe import universe
 
 
 def run(folder: Path, ledger: Ledger) -> int:
@@ -28,71 +26,6 @@ def run(folder: Path, ledger: Ledger) -> int:
         path = report.write(ledger, config.mode, utcnow(), folder)
     print(f"{'Done' if healthy else 'Finished with problems'}. Report: {path}")
     return 0 if healthy else 1
-
-
-def learn(folder: Path, ledger: Ledger, teacher: str) -> int:
-    """Train the no-AI model on a saved replay, then review everything with it."""
-    if teacher not in history.replays(folder):
-        raise RuntimeError(f"no saved replay by {teacher}: run moonyz backtest --model {teacher}")
-    now = utcnow()
-    prices = all_prices(now)
-    print(lab.describe(lab.learn(folder, teacher, prices[0], now)), flush=True)
-    return review(folder, ledger, [], prices)
-
-
-def all_prices(now: datetime) -> tuple[dict[str, list[Bar]], list[str]]:
-    """Hourly prices of every normal ticker, because the random picks draw from all of them."""
-    symbols = [symbol for symbol, listing in universe().items() if listing.tier != "inverse"]
-    bars, missing = history.fetch_bars(symbols, now)
-    if not bars:
-        raise RuntimeError(f"{missing[0]}. Is the connection down? Nothing was changed.")
-    return bars, missing
-
-
-def review(folder: Path, ledger: Ledger, problems: list[str],
-           prices: tuple[dict[str, list[Bar]], list[str]] | None = None) -> int:
-    """Score everything and replay it. Reads the ledger, and never writes to it or trades."""
-    config, rubric, now = load_config(), load_rubric(), utcnow()
-    bars, missing = prices or all_prices(now)
-
-    # The bot's own signals, then each replay of past news.
-    sets = {"paper": ("Paper trading", *history.ledger_signals(ledger))}
-    for model in history.replays(folder):
-        signals, count = history.past_signals(folder, model)
-        if signals:
-            first = min(article.published for _, article, _ in signals)
-            sets[model] = (f"Replay since {first:%b %Y}, read by {model}", signals, count)
-
-    # The no-AI model, on months it had not seen and on news from after it was trained.
-    for kind, (signals, count) in lab.tested_signals(folder).items():
-        sets[f"tested-{kind}"] = (f"{lab.KINDS[kind]}, unseen months", signals, count)
-    for kind, (signals, count) in lab.live_signals(folder, ledger, bars).items():
-        if signals:
-            sets[f"live-{kind}"] = (f"{lab.KINDS[kind]}, new news", signals, count)
-
-    # Score and simulate each set, and write the page.
-    problems = problems + missing
-    results = {name: dashboard.dataset(label, signals, count, bars, rubric, config)
-               for name, (label, signals, count) in sets.items()}
-    path = dashboard.write(folder, results, rubric, problems, now)
-    print("\n".join([*problems, f"Dashboard: {path}"]))
-    return 1 if problems else 0
-
-
-def backtest(folder: Path, ledger: Ledger, days: int, model: str | None) -> int:
-    """Have Claude read past news, with another model than the bot's own if one is given."""
-    config = load_config()
-    if model:
-        analyst = config.analyst.model_copy(update={"model": model})
-        config = config.model_copy(update={"analyst": analyst})
-    problems = history.collect(folder, ledger, config, load_env(), utcnow(), days)
-    return review(folder, ledger, problems)
-
-
-def download(folder: Path, years: int) -> int:
-    problems = archive.download(folder, load_env(), utcnow(), years)
-    print("\n".join([*problems, f"{len(archive.saved_filings(folder))} filings saved"]))
-    return 1 if problems else 0
 
 
 def connect(folder: Path, interactive: bool) -> int:
@@ -130,10 +63,7 @@ def reset_halt(ledger: Ledger) -> int:
 COMMANDS = {
     "run": "run one cycle", "report": "print today's report",
     "news": "print the news collected today",
-    "review": "score signals, simulate each approach and write the dashboard",
-    "download": "save years of SEC filings and daily prices for training (takes hours)",
-    "learn": "train and test the no-AI model on a saved replay",
-    "backtest": "have Claude read past news once, then do a review (uses Claude)",
+    "review": "score the bot's signals, simulate each approach and write the dashboard",
     "start": "run in the background, every hour", "kill": "end all moonyz runs now",
     "status": "show whether it is running",
     "stop": "keep running but block all orders, including exits",
@@ -149,13 +79,6 @@ def read_arguments() -> argparse.Namespace:
 
     # Options that only some commands have.
     options["run"].add_argument("--once", action="store_true", help="the default; for clarity")
-    options["backtest"].add_argument("--days", type=int, default=30, help="how far back to look")
-    options["backtest"].add_argument(
-        "--model", help="read with this model instead of the bot's own; one trained before the "
-                        "period starts")
-    options["download"].add_argument("--years", type=int, default=10, help="how far back to go")
-    options["learn"].add_argument("--teacher", default="claude-opus-4-6",
-                                  help="whose saved replay to learn from")
     options["start"].add_argument("--always", action="store_true",
                                   help="also start whenever the computer starts")
     return parser.parse_args()
@@ -177,10 +100,7 @@ def carry_out(arguments: argparse.Namespace, folder: Path) -> int:
     ledger = Ledger(folder / "moonyz.db")
     return {
         "run": lambda: run(folder, ledger),
-        "review": lambda: review(folder, ledger, []),
-        "download": lambda: download(folder, arguments.years),
-        "learn": lambda: learn(folder, ledger, arguments.teacher),
-        "backtest": lambda: backtest(folder, ledger, arguments.days, arguments.model),
+        "review": lambda: review(folder, ledger, utcnow()),
         "news": lambda: show(report.render_news(ledger, utcnow())),
         "report": lambda: show(report.render(ledger, load_config().mode, utcnow())),
         "reset-halt": lambda: reset_halt(ledger)}[arguments.command]()

@@ -17,6 +17,8 @@ from .market import NY, news_is_fresh
 from .models import Article, Signal
 from .universe import universe
 
+Seen = tuple[Signal, Article, datetime]  # and when the agent saw, or would have seen, the news
+
 Risk = Literal["low", "medium", "high"]
 
 

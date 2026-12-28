@@ -3,8 +3,8 @@ import random
 from bisect import bisect_left, bisect_right
 from datetime import datetime
 
-from .history import MARKET
 from .market import NY
+from .prices import MARKET
 from .rubric import Bar, Rubric
 from .simulate import Trade, borrow_fee
 from .universe import universe

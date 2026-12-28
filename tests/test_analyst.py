@@ -1,7 +1,7 @@
 import json
 
 import pytest
-from conftest import answer, article
+from samples import answer, article
 
 from moonyz.analyst import parse_stream, validate
 

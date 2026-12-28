@@ -3,10 +3,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from conftest import article
-from test_rubric import SEEN, bars
-
-from moonyz.textmodel import (
+from moonyz_research.textmodel import (
     QUESTIONS,
     Case,
     cases,
@@ -16,6 +13,7 @@ from moonyz.textmodel import (
     train,
     walk_forward,
 )
+from samples import SEEN, article, bars
 
 
 def case(day, good, key="a", known=True):

@@ -46,12 +46,12 @@ from datetime import datetime
 from itertools import chain, product
 from statistics import median
 
-from .market import NY, next_session
-from .models import Article, Signal
-from .rubric import EVENTS, Bar, Recommendation, daily_volatility
-from .simulate import outcome
-from .sources.base import make_id
-from .universe import universe
+from moonyz.market import NY, next_session
+from moonyz.models import Article, Signal
+from moonyz.rubric import EVENTS, Bar, Recommendation, daily_volatility
+from moonyz.simulate import outcome
+from moonyz.sources.base import make_id
+from moonyz.universe import universe
 
 VERSION = 1           # raise it when a question or setting changes, and train again
 WORDS = 1500          # Claude is shown fewer, to save tokens; reading more here is free

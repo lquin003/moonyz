@@ -1,45 +1,16 @@
-import math
 from dataclasses import replace
-from datetime import UTC, date, datetime, timedelta
-from itertools import chain
+from datetime import UTC, datetime
 
 import pytest
-from conftest import article, signal
+from samples import SEEN, article, bars, signal
 
 from moonyz import dashboard
-from moonyz.analyst import Reply
-from moonyz.history import MARKET, batches, check_model, next_run, parse_bars, past_signals
-from moonyz.ledger import Ledger
-from moonyz.market import NY, is_session, session
 from moonyz.null import compare, swapped_profit
-from moonyz.rubric import Bar, Rubric, event_type, load_rubric, refusal, score
+from moonyz.prices import MARKET
+from moonyz.rubric import Rubric, event_type, load_rubric, refusal, score
 from moonyz.simulate import every_call, outcome, simulate, wilson
 
-HOUR = timedelta(hours=1)
-SEEN = datetime(2026, 12, 22, 16, 35, tzinfo=UTC)
 BORROW = {"large": 3.0, "small": 20.0}
-
-
-def bars(first="2026-11-16", last="2026-12-31", price=100.0, wiggle=0.01, after=None):
-    """Hourly bars that swing a little each day; `after` maps a start time to a new price."""
-    first_day, last_day = date.fromisoformat(first), date.fromisoformat(last)
-    days = [first_day + timedelta(days=offset) for offset in range((last_day - first_day).days + 1)]
-    return list(chain.from_iterable(
-        day_bars(day, price * (1 + (wiggle if day.toordinal() % 2 else 0)), after or {})
-        for day in days if is_session(day)))
-
-
-def day_bars(day, price, changes):
-    """The hours of one day. The last change that has started sets the price."""
-    # Every trading hour starts at half past, and the last one can be shorter.
-    opening, close = (moment.astimezone(UTC) for moment in session(day))
-    hours = math.ceil((close - opening) / HOUR)
-    starts = [opening + HOUR * number for number in range(hours)]
-
-    def price_at(start):
-        return next((new for since, new in reversed(changes.items()) if start >= since), price)
-    return [Bar(start, min(start + HOUR, close), price_at(start), price_at(start))
-            for start in starts]
 
 
 def rec(symbol="AAPL", series=None, seen=SEEN, **changes):
@@ -164,73 +135,6 @@ def test_outcome_is_measured_against_the_market():
 def test_wilson_is_wide_for_few_trades():
     low, high = wilson(3, 5)
     assert low < 0.5 < high
-
-
-def test_next_run():
-    run_time = datetime(2026, 12, 22, 16, 35, tzinfo=UTC)
-    assert next_run(run_time) == run_time
-    assert next_run(run_time + timedelta(seconds=1)) == run_time + HOUR
-
-
-def test_batches_never_share_a_ticker():
-    groups = batches([article(key="a"), article(key="b", hours=2), article("MSFT")], 10)
-    assert sorted(len(group) for group in groups) == [1, 2]
-    assert all(len({news.symbols for news in group}) == len(group) for group in groups)
-
-
-def test_parse_bars_keeps_only_finished_regular_hours():
-    import json
-    day = datetime(2026, 12, 24, 9, 30, tzinfo=NY)  # closes at 13:00
-    starts = [day - timedelta(hours=1), day, day + timedelta(hours=1), day + timedelta(hours=3.5)]
-    page = json.dumps({"chart": {"result": [{
-        "timestamp": [int(start.timestamp()) for start in starts],
-        "indicators": {"quote": [{"open": [1, 2, 3, 4], "close": [1, 2, 3, 4]}]}}]}}).encode()
-    assert [bar.open for bar in parse_bars(page, day + timedelta(hours=9))] == [2, 3]
-    assert [bar.open for bar in parse_bars(page, day + timedelta(minutes=70))] == [2]
-
-
-def test_collect_saves_answers_and_asks_once(tmp_path, config, monkeypatch):
-    from conftest import NOON, Claude, answer
-
-    from moonyz import history
-    monkeypatch.setattr(history, "past_filings", lambda env, since: [article()])
-    claude, ledger = Claude(answer()), Ledger(tmp_path / "t.db")
-    for _ in range(2):
-        assert history.collect(tmp_path, ledger, config, {}, NOON, 30, claude, lambda _: None) == []
-    assert claude.calls == 1
-    assert '"read_at": "2026-12-22T16:35:00+00:00"' in claude.prompts[0]
-    signals, articles = past_signals(tmp_path, config.analyst.model)
-    assert len(signals) == articles == 1
-    assert not ledger.rows("SELECT * FROM signals")
-    other = config.model_copy(update={
-        "analyst": config.analyst.model_copy(update={"model": "claude-opus-4-6"})})
-    assert history.collect(tmp_path, ledger, other, {}, NOON, 365,
-                           lambda *_: Reply(error="down"), lambda _: None)
-    assert past_signals(tmp_path, "claude-opus-4-6")[1] == 0
-    assert past_signals(tmp_path, config.analyst.model)[1] == 1  # the other model's are safe
-
-
-def test_collect_stops_after_repeated_failures(tmp_path, config, monkeypatch):
-    from moonyz import history
-    many = [article(key=str(number)) for number in range(30)]  # one ticker, so one call each
-    monkeypatch.setattr(history, "past_filings", lambda env, since: many)
-    calls = []
-
-    def down(*_):
-        calls.append(1)
-        return Reply(error="limit reached")
-    problems = history.collect(tmp_path, Ledger(tmp_path / "t.db"), config, {}, SEEN, 30, down,
-                               lambda _: None)
-    assert "Stopped after repeated failures" in " ".join(problems)
-    assert len(calls) < 15
-
-
-def test_a_model_is_not_tested_on_its_own_training_period():
-    check_model("claude-sonnet-5-6", datetime(2026, 11, 1, tzinfo=UTC))
-    with pytest.raises(RuntimeError, match="may already know"):
-        check_model("claude-sonnet-5-6", datetime(2026, 10, 31, tzinfo=UTC))
-    with pytest.raises(RuntimeError, match="TRAINED_BEFORE"):
-        check_model("unknown", SEEN)
 
 
 def test_every_call_matches_the_measured_outcome():

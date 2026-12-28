@@ -10,14 +10,15 @@ At the start of each session, show this list to the user and ask which item to w
 have already asked for something else. Don't start an item without being asked. Tick items off when
 they are done, and add new ideas here.
 
-- [ ] **1. Neural network.** Train one and compare it with the logistic regression in `textmodel.py`,
-  on the same articles and the same unseen months. Include boosted trees as a middle step. Choose
-  settings on earlier years and use the last 12 months once, as the final test.
+- [ ] **1. Neural network.** Train one and compare it with the logistic regression in
+  `research/src/moonyz_research/textmodel.py`, on the same articles and the same unseen months.
+  Include boosted trees as a middle step. Choose settings on earlier years and use the last 12 months
+  once, as the final test.
 - [ ] **2. Most reliable news source.** Find which source to focus trades on. Measure three things
   separately: whether it arrives, whether it is accurate and early, and whether it improves
   predictions on unseen months.
 - [ ] **3. Ten years of news** from the sources chosen in item 2. The SEC part is done:
-  `moonyz download --years 10` saved all 12,297 8-Ks of the companies in `universe.csv`, and running
+  `moonyz-research download` saved all 12,297 8-Ks of the companies in `universe.csv`, and running
   it again fetches only new ones. Download one at a time, because the SEC refuses requests that come
   too fast. Hourly prices go back only two years, so use daily ones.
 - [ ] **4. Existing projects.** Search GitHub for repos with trained models that predict stocks or
@@ -28,9 +29,10 @@ they are done, and add new ideas here.
 
 ```bash
 uv sync
-uv run pytest                                  # all tests, a few seconds, no network
+uv run pytest                                  # the bot's tests, a few seconds, no network
+uv run --directory research pytest             # the tests of the experiments
 uv run pytest tests/test_risk.py -k halts      # one test
-uv run ruff check .
+uv run ruff check .                            # both
 ```
 
 Don't run `ruff format`: the code isn't formatted with it, so it would rewrite most files.
@@ -39,11 +41,22 @@ These touch real services or the user's private data, so run them only when aske
 
 - `moonyz run`: fetches feeds, spends Claude usage, reads Robinhood quotes, writes to the ledger, and
   places orders if live mode is on
-- `moonyz backtest`: fetches SEC filings and makes several Claude calls
-- `moonyz download`: fetches thousands of SEC filings, for hours. Never run two at once
-- `moonyz learn`: fetches prices from Yahoo and trains the no-AI model; no Claude, no orders
 - `moonyz review`: fetches prices from Yahoo and reads the ledger; no Claude, no orders
 - `moonyz login`, `start`, `kill`, `stop`, `resume`, `reset-halt`
+- `moonyz-research backtest`: fetches SEC filings and makes several Claude calls
+- `moonyz-research download`: fetches thousands of SEC filings, for hours. Never run two at once
+- `moonyz-research learn` and `review`: fetch prices from Yahoo; no Claude, no orders
+
+Put `uv run --project research` in front of `moonyz-research`, and `uv run` in front of `moonyz`.
+
+## Bot and research are separate
+
+- `src/moonyz/` is the bot: what a production version needs, including `review` of its own signals.
+- `research/` holds the experiments: replays, training data and models. It has its own
+  `pyproject.toml`, lock file and environment, and may never reach production.
+- Research imports the bot. **The bot never imports research**, and needs none of its dependencies.
+- New models and training code go in `research/`. Moving one into the bot is the user's decision; see
+  [research/README.md](research/README.md).
 
 ## Never do these
 
@@ -81,7 +94,7 @@ You are an expert software engineer. Write human-readable code as much as possib
 - **Limit or setting:** `config.toml` and the matching model in `config.py`, which rejects unknown
   keys. Update the limits in `docs/ARCHITECTURE.md` too.
 - **Rubric or simulated profile:** `rubric.toml`. Raise `version`, and don't tune it to replay results.
-- **No-AI model:** questions and settings are at the top of `textmodel.py`. Raise `VERSION`, and don't
+- **No-AI model:** questions and settings are at the top of `research/src/moonyz_research/textmodel.py`. Raise `VERSION`, and don't
   tune them to test results.
 - **Ticker:** add a row to `universe.csv` (tier `large`, `small`, `etf` or `inverse`; aliases split by
   `|`). Aliases match without regard to case, so avoid common words. No leveraged funds.
@@ -93,7 +106,8 @@ You are an expert software engineer. Write human-readable code as much as possib
 
 ## Tests
 
-`tests/conftest.py` has a fake market, a fake Claude and `make()`, which builds a whole agent.
+`tests/samples.py` has ready-made news, prices and a fake Claude, and is shared with `research/tests`.
+`tests/conftest.py` has a fake market and `make()`, which builds a whole agent.
 `tests/test_live.py` has the fake Robinhood. Tests must not use the network or the real state folder.
 A change to a trading rule needs a test on each side of its limit.
 

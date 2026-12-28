@@ -1,0 +1,24 @@
+[project]
+name = "moonyz-research"
+version = "0.1.0"
+description = "Experiments for moonyz: past news, training data and models. The bot never uses this."
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = ["moonyz"]
+
+[project.scripts]
+moonyz-research = "moonyz_research.cli:main"
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv.sources]
+moonyz = { path = "..", editable = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["../tests"]  # for samples.py, the ready-made news and prices

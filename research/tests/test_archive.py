@@ -1,9 +1,9 @@
 import json
 from datetime import UTC, datetime, timedelta
 
-from conftest import article
+from moonyz_research import archive, history
+from samples import article
 
-from moonyz import archive, history
 from moonyz.sources import edgar
 
 SINCE = datetime(2016, 12, 27, tzinfo=UTC)

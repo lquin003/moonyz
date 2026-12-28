@@ -5,8 +5,8 @@ import time
 
 import httpx
 import pytest
-from conftest import NOON
 from mcp.shared.auth import OAuthToken
+from samples import NOON
 
 from moonyz.broker.base import BrokerError
 from moonyz.broker.live import LiveBroker
