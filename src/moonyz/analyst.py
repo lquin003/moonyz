@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from .condense import condense
 from .config import Analyst
 from .market import NY, sessions_between
 from .models import Article, Signal
@@ -66,15 +67,16 @@ def build_prompt(articles: list[Article], settings: Analyst) -> str:
     return json.dumps({"articles": [{
         "article": i, "source": a.source, "published": a.published.isoformat(),
         "candidates": a.symbols, "title": a.title,
-        "text": " ".join(a.body.split()[:settings.max_words])} for i, a in enumerate(articles)]})
+        "text": condense(a.body, settings.max_words)} for i, a in enumerate(articles)]})
 
 
-def ask_claude(prompt: str, settings: Analyst, env: dict[str, str]) -> Reply:
+def ask_claude(prompt: str, settings: Analyst, env: dict[str, str],
+               system: str = SYSTEM) -> Reply:
     """One `claude -p` call with every tool and MCP server switched off."""
     command = [
         "claude", "-p", "--model", settings.model, "--tools", "", "--strict-mcp-config",
         "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "", "--disable-slash-commands",
-        "--no-session-persistence", "--system-prompt", SYSTEM, "--json-schema", json.dumps(SCHEMA),
+        "--no-session-persistence", "--system-prompt", system, "--json-schema", json.dumps(SCHEMA),
         "--output-format", "stream-json", "--verbose"]
     child = {k: v for k, v in os.environ.items() if not k.startswith(("ANTHROPIC_", "CLAUDE"))}
     if settings.auth == "api_key":

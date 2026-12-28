@@ -9,6 +9,7 @@ from types import ModuleType
 from . import risk
 from .analyst import AnalystError, Ask, Reply, ask_claude, build_prompt, validate
 from .broker.base import Broker, BrokerError
+from .condense import garbled, routine
 from .config import Config
 from .ledger import Ledger
 from .market import NY, is_open, news_is_fresh, utcnow
@@ -86,6 +87,11 @@ class Agent:
             try:
                 article = article.model_copy(update={"body": source.full_text(article, self.env)})
                 symbols = candidates(article, ciks) or symbols
+                if garbled(article.body):
+                    status = "failed"
+                    self.problem("article", f"{article.url}: the text looks garbled, so not used")
+                elif routine(article.source, article.body):
+                    status = "routine"
             except Exception as error:
                 self.problem("article", f"{article.url}: {type(error).__name__}")
         self.ledger.add_article(article.model_copy(update={"symbols": symbols}), status, now)

@@ -56,10 +56,15 @@ def pull(env: dict[str, str]) -> list[Article]:
     return out
 
 
+# A PDF or image stored as text, which is gibberish to a reader and can run to thousands of words.
+ENCODED = re.compile(r"\bbegin 6\d\d \S+\s.*?(?:\send\b(?=\s*(?:<|$))|\Z)", re.DOTALL)
+
+
 def filing_text(raw: str) -> str:
     """The 8-K and its press release exhibits, from the full submission file."""
     parts = []
     for doc in re.findall(r"<DOCUMENT>(.*?)(?:</DOCUMENT>|\Z)", raw, re.DOTALL):
+        doc = ENCODED.sub(" ", doc)
         kind = re.search(r"<TYPE>([^\s<]+)", doc)
         if kind and (kind[1].startswith("8-K") or kind[1].startswith("EX-99")):
             parts.append((kind[1].startswith("8-K"), to_text(doc.split("<TEXT>", 1)[-1])))

@@ -28,6 +28,11 @@ def make_id(source: str, key: str) -> str:
     return hashlib.sha256(f"{source}|{key}".encode()).hexdigest()[:24]
 
 
+# Zero-width spaces, soft hyphens and control characters. Unseen, but they break a quote check.
+INVISIBLE = re.compile("[\u200b-\u200f\u2060\ufeff\u00ad\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
+HIDDEN = ("script", "style", "ix:header")  # ix:header holds a filing's machine-readable labels
+
+
 class _Text(HTMLParser):
     def __init__(self):
         super().__init__()
@@ -35,11 +40,11 @@ class _Text(HTMLParser):
         self.hidden = 0
 
     def handle_starttag(self, tag, attrs):
-        self.hidden += tag in ("script", "style")
+        self.hidden += tag in HIDDEN
         self.parts.append(" ")
 
     def handle_endtag(self, tag):
-        if tag in ("script", "style") and self.hidden:
+        if tag in HIDDEN and self.hidden:
             self.hidden -= 1
         self.parts.append(" ")
 
@@ -50,8 +55,9 @@ class _Text(HTMLParser):
 
 def to_text(html: str) -> str:
     parser = _Text()
-    parser.feed(html)
-    return re.sub(r"\s+", " ", "".join(parser.parts)).strip()
+    # "<![" followed by an unknown word makes Python's parser give up on the whole document.
+    parser.feed(re.sub(r"<!\[[^>]*>", " ", html))
+    return re.sub(r"\s+", " ", INVISIBLE.sub("", "".join(parser.parts))).strip()
 
 
 def parse_time(value: str) -> datetime:

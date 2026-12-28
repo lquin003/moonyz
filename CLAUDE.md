@@ -1,0 +1,108 @@
+# moonyz
+
+News-driven trading agent. Claude reads articles and returns signals; plain code decides and sizes
+every trade. Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before changing how trades happen: it
+holds the design, threat model, limits and go-live checklist.
+
+## To do
+
+At the start of each session, show this list to the user and ask which item to work on, unless they
+have already asked for something else. Don't start an item without being asked. Tick items off when
+they are done, and add new ideas here.
+
+- [ ] **1. Neural network.** Train one and compare it with the logistic regression in `textmodel.py`,
+  on the same articles and the same unseen months. Include boosted trees as a middle step. Choose
+  settings on earlier years and use the last 12 months once, as the final test.
+- [ ] **2. Most reliable news source.** Find which source to focus trades on. Measure three things
+  separately: whether it arrives, whether it is accurate and early, and whether it improves
+  predictions on unseen months.
+- [ ] **3. Ten years of news** from the sources chosen in item 2. SEC 8-Ks are confirmed to go back
+  that far: `moonyz download --years 10` has saved about 12,200 for the companies
+  in `universe.csv`, and running it again fetches only what is missing. Download one at a time, because the SEC
+  refuses requests that come too fast. Hourly prices go back only two years, so use daily ones.
+- [ ] **4. Existing projects.** Search GitHub for repos with trained models that predict stocks or
+  place trades from news. Check their license, how they avoid testing on data they learned from, and
+  whether they report results after costs. Read their code before running any of it.
+
+## Commands
+
+```bash
+uv sync
+uv run pytest                                  # all tests, a few seconds, no network
+uv run pytest tests/test_risk.py -k halts      # one test
+uv run ruff check .
+```
+
+Don't run `ruff format`: the code isn't formatted with it, so it would rewrite most files.
+
+These touch real services or the user's private data, so run them only when asked:
+
+- `moonyz run`: fetches feeds, spends Claude usage, reads Robinhood quotes, writes to the ledger, and
+  places orders if live mode is on
+- `moonyz backtest`: fetches SEC filings and makes several Claude calls
+- `moonyz download`: fetches thousands of SEC filings, for hours. Never run two at once
+- `moonyz learn`: fetches prices from Yahoo and trains the no-AI model; no Claude, no orders
+- `moonyz review`: fetches prices from Yahoo and reads the ledger; no Claude, no orders
+- `moonyz login`, `start`, `kill`, `stop`, `resume`, `reset-halt`
+
+## Never do these
+
+- Create `LIVE_UNLOCKED`, set `mode = "live"`, or place a real order. The user does this by hand.
+- Give the Claude call in `analyst.py` tools, MCP servers or account data. It reads untrusted text.
+- Retry an order whose result is unclear. It is marked `unknown` and looked up on the next run.
+- Add to `READ_TOOLS` or `ORDER_TOOLS` in `robinhood.py`, or loosen a limit, unless asked.
+- Print or commit anything from `~/.local/state/moonyz`. It holds tokens, trades and account data.
+
+## Rules the code depends on
+
+- `rubric.py`, `simulate.py` and `null.py` are pure too, and must never reach a broker or write to the ledger.
+- `risk.py` is pure: no network, clock or database. Pass in `now` and the data it needs.
+- `broker/live.py` repeats checks made earlier on purpose. Don't remove them as duplicates.
+- When unsure, don't trade. Missing or odd data raises `BrokerError`, which ends trading for that
+  cycle. The broad `except Exception` blocks exist for this, and ruff's BLE001 is off because of it.
+- The order in `Agent.cycle` matters: exits run before news, so a broken feed can't delay a stop-loss.
+- At most one Claude call per cycle.
+- Order IDs come from the signal ID, so a repeated signal does nothing. The ledger records an order
+  before it is sent.
+- Datetimes are timezone-aware. Trading days and "today" use New York time (`market.NY`), and holding
+  periods count trading sessions, not calendar days.
+
+## Coding rules
+
+You are an expert software engineer. Write human-readable code as much as possible.
+
+- **Avoid nested loops.** Use a helper function, a comprehension or a NumPy operation instead.
+- **Use informative variable names.** Avoid names such as `x`, `tmp` or `d2` that don't say what they
+  hold.
+- **Comment every section of the code** to describe what it is doing.
+
+## Common changes
+
+- **Limit or setting:** `config.toml` and the matching model in `config.py`, which rejects unknown
+  keys. Update the limits in `docs/ARCHITECTURE.md` too.
+- **Rubric or simulated profile:** `rubric.toml`. Raise `version`, and don't tune it to replay results.
+- **No-AI model:** questions and settings are at the top of `textmodel.py`. Raise `VERSION`, and don't
+  tune them to test results.
+- **Ticker:** add a row to `universe.csv` (tier `large`, `small`, `etf` or `inverse`; aliases split by
+  `|`). Aliases match without regard to case, so avoid common words. No leveraged funds.
+- **News source:** a module in `sources/` with `pull(env)` and `full_text(article, env)`, then add it
+  to `SOURCES` in `run.py` and `SOURCE_NAMES` in `report.py`. Fetch with `base.fetch`, parse XML with
+  `defusedxml`, and check the URL's host before fetching a full article.
+- **Ledger table:** tables are made with `CREATE TABLE IF NOT EXISTS` and there are no migrations, so
+  a changed column won't reach an existing database.
+
+## Tests
+
+`tests/conftest.py` has a fake market, a fake Claude and `make()`, which builds a whole agent.
+`tests/test_live.py` has the fake Robinhood. Tests must not use the network or the real state folder.
+A change to a trading rule needs a test on each side of its limit.
+
+## Gotchas
+
+- `MOONYZ_HOME` moves the state folder, but `deploy/moonyz.service` doesn't pass it on, so background
+  runs always use the default folder.
+- `moonyz stop` also blocks stop-losses.
+- `moonyz run` exits with 1 if anything went wrong, even one missing feed. Details are under Problems
+  in the report.
+- Paper results test the system, not the strategy. Don't describe them as evidence that it makes
+  money.

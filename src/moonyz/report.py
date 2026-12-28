@@ -62,6 +62,7 @@ SOURCE_NAMES = {"edgar": "SEC filing", "wires": "PR Newswire", "fda": "FDA",
 OUTCOMES = {"stale": "too old to trade on when moonyz first saw it",
             "ignored": "skipped: not about a ticker on the list, or a law firm ad",
             "matched": "waiting for Claude", "analyzed": "read by Claude, no usable signal",
+            "routine": "skipped: a routine filing, such as a shareholder vote",
             "failed": "Claude could not read it"}
 MAX_OTHER = 40
 
