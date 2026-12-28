@@ -57,10 +57,10 @@ def test_agent_does_not_send_routine_filings_to_claude(make):
 
 
 def test_attached_pdf_is_not_read_as_text():
-    raw = ("<DOCUMENT><TYPE>8-K\n<TEXT><p>Shareholders voted.</p>\nbegin 644 copy.pdf\n"
+    submission = ("<DOCUMENT><TYPE>8-K\n<TEXT><p>Shareholders voted.</p>\nbegin 644 copy.pdf\n"
            "M8L :!A,U!@R;^AECL$,<![C*4A:>[7T\nend\n</TEXT></DOCUMENT>"
            "<DOCUMENT><TYPE>EX-99.1\n<TEXT><p>Sales rose.</p></TEXT></DOCUMENT>")
-    assert filing_text(raw) == "Sales rose. Shareholders voted."
+    assert filing_text(submission) == "Sales rose. Shareholders voted."
 
 
 def test_unknown_marked_section_does_not_stop_the_reader():
@@ -78,7 +78,8 @@ GIBBERISH = "M8L!A,U!@R;^AE[<L$ ,<NZ^D}5(U<![C*4A " * 20
 def test_garbled_text_is_recognised_and_normal_text_is_not():
     assert garbled(GIBBERISH)
     assert not garbled(FILLER)
-    assert not garbled("Net sales $1,234.5 (12%) Q3/Q4 R&D “record” — 10-K* it’s up/down; A.B. " * 20)
+    figures = "Net sales $1,234.5 (12%) Q3/Q4 R&D “record” — 10-K* it’s up/down; A.B. "
+    assert not garbled(figures * 20)
 
 
 def test_agent_reports_garbled_text_and_does_not_use_it(make):

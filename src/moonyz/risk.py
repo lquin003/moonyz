@@ -34,116 +34,145 @@ def no(reason: str) -> Decision:
     return Decision(False, reason)
 
 
-def quote_problem(q: Quote | None, tier: Tier, limits: Limits, now: datetime,
+def quote_problem(quote: Quote | None, tier: Tier, limits: Limits, now: datetime,
                   check_spread: bool = True) -> str | None:
-    if q is None:
+    """Why this quote cannot be trusted for a trade, or None if it can."""
+    if quote is None:
         return "no quote"
-    if q.halted:
+    if quote.halted:
         return "trading halted"
-    if not 0 < q.bid <= q.ask:
+    if not 0 < quote.bid <= quote.ask:
         return "invalid quote"
-    age = (now - q.time).total_seconds()
+
+    # A quote slightly from the future is only a clock difference; more than that is wrong.
+    age = (now - quote.time).total_seconds()
     if age > limits.max_quote_age_seconds or age < -60:
         return f"quote is {age:.0f}s old"
-    if check_spread and q.spread_pct > limits.max_spread_pct[tier]:
-        return f"spread {q.spread_pct:.2f}% is too wide"
+    if check_spread and quote.spread_pct > limits.max_spread_pct[tier]:
+        return f"spread {quote.spread_pct:.2f}% is too wide"
     return None
 
 
+def _check_short(tier: Tier, book: Book, limits: Limits) -> Decision:
+    """Shorts are simulated only, for company stocks only, and at a fixed size."""
+    if book.mode != "paper":
+        return no("real short selling is not allowed")
+    if tier in ("etf", "inverse"):
+        return no("only company stocks are shorted")
+    if sum(position.side == "short" for position in book.positions) >= limits.max_paper_shorts:
+        return no("paper short limit reached")
+    return Decision(True, "within limits", "short", limits.short_usd)
+
+
+def _check_buy(tier: Tier, book: Book, limits: Limits) -> Decision:
+    # Limits on how many positions there are: in total, then for the riskier kinds.
+    longs = [position for position in book.positions if position.side == "long"]
+    if len(longs) >= limits.max_positions:
+        return no("position limit reached")
+    tier_limit = {"small": limits.max_small, "inverse": limits.max_inverse}.get(tier)
+    if tier_limit is not None and sum(held.tier == tier for held in longs) >= tier_limit:
+        return no(f"{tier} position limit reached")
+
+    # The size is the smallest of three: the normal size, today's allowance and the cash.
+    usd = min(
+        limits.position_usd[tier],
+        limits.max_daily_buys_usd - book.bought_today_usd,
+        book.account.settled_cash,
+    )
+    if usd < min(10.0, limits.position_usd[tier]):
+        return no("daily buying limit or settled cash used up")
+    return Decision(True, "within limits", "buy", round(usd, 2))
+
+
 def check_entry(
-    symbol: str, side: str, q: Quote | None, book: Book, limits: Limits, now: datetime
+    symbol: str, side: str, quote: Quote | None, book: Book, limits: Limits, now: datetime
 ) -> Decision:
+    # Rules for every new trade, whichever way it bets.
     listing = universe().get(symbol)
     if listing is None:
         return no("ticker not on the allowed list")
     if book.halt:
         return no(f"new trades halted: {book.halt}")
-    if problem := quote_problem(q, listing.tier, limits, now):
+    if problem := quote_problem(quote, listing.tier, limits, now):
         return Decision(False, problem, retry=True)
-    if q.bid < limits.min_price:
+    if quote.bid < limits.min_price:
         return no(f"price under ${limits.min_price:g}")
-    if any(p.symbol == symbol for p in book.positions):
+    if any(position.symbol == symbol for position in book.positions):
         return no("already holding this ticker")
 
+    # Rules that differ between a short and a buy.
     if side == "short":
-        if book.mode != "paper":
-            return no("real short selling is not allowed")
-        if listing.tier in ("etf", "inverse"):
-            return no("only company stocks are shorted")
-        if sum(p.side == "short" for p in book.positions) >= limits.max_paper_shorts:
-            return no("paper short limit reached")
-        return Decision(True, "within limits", "short", limits.short_usd)
-
-    longs = [p for p in book.positions if p.side == "long"]
-    if len(longs) >= limits.max_positions:
-        return no("position limit reached")
-    for tier, cap in (("small", limits.max_small), ("inverse", limits.max_inverse)):
-        if listing.tier == tier and sum(p.tier == tier for p in longs) >= cap:
-            return no(f"{tier} position limit reached")
-    usd = min(
-        limits.position_usd[listing.tier],
-        limits.max_daily_buys_usd - book.bought_today_usd,
-        book.account.settled_cash,
-    )
-    if usd < min(10.0, limits.position_usd[listing.tier]):
-        return no("daily buying limit or settled cash used up")
-    return Decision(True, "within limits", "buy", round(usd, 2))
+        return _check_short(listing.tier, book, limits)
+    return _check_buy(listing.tier, book, limits)
 
 
-def check_signal(s: Signal, q: Quote | None, book: Book, limits: Limits, now: datetime) -> Decision:
-    if s.direction == "neutral":
+def check_signal(
+    signal: Signal, quote: Quote | None, book: Book, limits: Limits, now: datetime
+) -> Decision:
+    # The signal itself must be clear, convincing and recent.
+    if signal.direction == "neutral":
         return no("neutral")
-    if s.confidence < limits.min_confidence:
-        return no(f"confidence {s.confidence:.2f} below {limits.min_confidence:.2f}")
-    if not news_is_fresh(s.published, now, limits.max_news_age_hours):
+    if signal.confidence < limits.min_confidence:
+        return no(f"confidence {signal.confidence:.2f} below {limits.min_confidence:.2f}")
+    if not news_is_fresh(signal.published, now, limits.max_news_age_hours):
         return no("news too old")
-    return check_entry(s.symbol, "buy" if s.direction == "up" else "short", q, book, limits, now)
+
+    # Then the rules for any trade apply.
+    side = "buy" if signal.direction == "up" else "short"
+    return check_entry(signal.symbol, side, quote, book, limits, now)
 
 
 def exit_reason(
-    p: Position, q: Quote, signals: Iterable[Signal], limits: Limits, now: datetime
+    position: Position, quote: Quote, signals: Iterable[Signal], limits: Limits, now: datetime
 ) -> str | None:
     """Why this position should be closed, if it should. `signals` are those since it opened."""
-    if p.side == "long":
-        change = (q.bid / p.entry_price - 1) * 100
+    # The gain at the price we would really get: a long sells at the bid, a short buys at the ask.
+    if position.side == "long":
+        change = (quote.bid / position.entry_price - 1) * 100
         against = "down"
     else:
-        change = (1 - q.ask / p.entry_price) * 100
+        change = (1 - quote.ask / position.entry_price) * 100
         against = "up"
-    if change <= -limits.stop_pct[p.tier]:
+    if change <= -limits.stop_pct[position.tier]:
         return f"stop: {change:.1f}%"
-    held = sessions_between(p.opened.astimezone(NY).date(), now.astimezone(NY).date())
-    if held >= limits.max_hold_days[p.tier]:
+
+    # Held long enough, in trading days.
+    held = sessions_between(position.opened.astimezone(NY).date(), now.astimezone(NY).date())
+    if held >= limits.max_hold_days[position.tier]:
         return f"held {held} trading days"
-    for s in signals:
-        if (
-            s.symbol == p.symbol
-            and s.direction == against
-            and s.confidence >= limits.min_confidence
-        ):
-            return "new news points the other way"
-    return None
+
+    # Later news that contradicts the reason for the trade.
+    contradicted = any(
+        signal.symbol == position.symbol
+        and signal.direction == against
+        and signal.confidence >= limits.min_confidence
+        for signal in signals
+    )
+    return "new news points the other way" if contradicted else None
 
 
 def broad_inverse(signals: Iterable[Signal], limits: Limits) -> str | None:
     """An inverse ETF to buy when bad news is broad: enough companies, and twice as many as good."""
-    seen: dict[str, set[str]] = {"up": set(), "down": set()}
-    for s in signals:
-        listing = universe().get(s.symbol)
+    # Count companies, not signals, so repeated news about one of them counts once.
+    companies: dict[str, set[str]] = {"up": set(), "down": set()}
+    for signal in signals:
+        listing = universe().get(signal.symbol)
         if (
             listing
             and listing.tier in ("large", "small")
-            and s.direction in seen
-            and s.confidence >= limits.min_confidence
+            and signal.direction in companies
+            and signal.confidence >= limits.min_confidence
         ):
-            seen[s.direction].add(s.symbol)
-    down = seen["down"]
-    if len(down) < limits.broad_min_companies or len(down) < 2 * len(seen["up"]):
+            companies[signal.direction].add(signal.symbol)
+    falling = companies["down"]
+    if len(falling) < limits.broad_min_companies or len(falling) < 2 * len(companies["up"]):
         return None
-    listings = [universe()[s] for s in down]
-    if sum(x.tier == "small" for x in listings) > len(down) / 2:
+
+    # Pick the fund that matches most of them: small companies, technology, or the whole market.
+    listings = [universe()[symbol] for symbol in falling]
+    if sum(listing.tier == "small" for listing in listings) > len(falling) / 2:
         return "RWM"
-    if sum(x.sector == "tech" for x in listings) > len(down) / 2:
+    if sum(listing.sector == "tech" for listing in listings) > len(falling) / 2:
         return "PSQ"
     return "SH"
 

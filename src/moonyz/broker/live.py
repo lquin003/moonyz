@@ -39,39 +39,47 @@ class LiveBroker:
         return self.wire.account()
 
     def positions(self) -> list[Position]:
+        """Ours, as long as Robinhood holds exactly the same."""
         ours = self.ledger.positions(self.mode)
-        theirs = {s: q for s, q in self.wire.positions().items() if abs(q) > 1e-6}
-        if {p.symbol for p in ours} != set(theirs) or any(
-                abs(p.qty - theirs[p.symbol]) > 1e-4 for p in ours):
+        theirs = {symbol: qty for symbol, qty in self.wire.positions().items() if abs(qty) > 1e-6}
+        if {position.symbol for position in ours} != set(theirs) or any(
+                abs(position.qty - theirs[position.symbol]) > 1e-4 for position in ours):
             raise BrokerError("Robinhood's positions do not match the ledger")
         return ours
 
     def reconcile(self, now: datetime) -> None:
-        for row in self.ledger.unsettled_orders(self.mode):
-            order = Order(**{k: row[k] for k in Order.model_fields})
-            self._settle(order, row["broker_ref"], tries=1)
+        for record in self.ledger.unsettled_orders(self.mode):
+            order = Order(**{field: record[field] for field in Order.model_fields})
+            self._settle(order, record["broker_ref"], tries=1)
 
     def _settle(self, order: Order, ref: str | None, tries: int = 6) -> str:
+        """Look up what became of an order, and record it. More than one try means it is new."""
+        # A new order takes a moment to show up.
         just_placed = tries > 1
-        found = self.wire.find(order, ref)
-        while tries > 1 and found in ("open", "missing"):  # a new order takes a moment
+        outcome = self.wire.find(order, ref)
+        while tries > 1 and outcome in ("open", "missing"):
             time.sleep(1)
             tries -= 1
-            found = self.wire.find(order, ref)
-        if found == "missing" and just_placed:
+            outcome = self.wire.find(order, ref)
+        if outcome == "missing" and just_placed:
             raise BrokerError(f"{order.symbol} order is not listed yet")
-        if isinstance(found, Fill):
-            if order.side == "sell" and abs(found.qty - order.qty) > 1e-6:
+
+        # Filled: a sale must have sold everything, or the ledger would be wrong.
+        if isinstance(outcome, Fill):
+            if order.side == "sell" and abs(outcome.qty - order.qty) > 1e-6:
                 raise BrokerError(f"partial sale of {order.symbol} needs a manual check")
             with self.ledger.atomic():
-                self.ledger.add_fill(found)
+                self.ledger.add_fill(outcome)
             return "filled"
-        if found in ("cancelled", "missing"):
+
+        # Never happened, or still undecided.
+        if outcome in ("cancelled", "missing"):
             self.ledger.order_status(order.client_id, "rejected")
             return "rejected"
         raise BrokerError(f"order for {order.symbol} is still open")
 
     def submit(self, order: Order, quote: Quote, now: datetime) -> str:
+        # Repeat the safety checks, against what Robinhood says right now.
         self._require_unlocked()
         if order.side not in ("buy", "sell"):
             raise BrokerError("real short selling is not allowed")
@@ -80,12 +88,16 @@ class LiveBroker:
         if order.side == "buy" and \
                 order.qty * quote.ask > self.limits.position_usd[order.tier] * 1.01:
             raise BrokerError(f"{order.symbol} order is over the size limit")
+
+        # Record the order before it is sent, then let Robinhood check it.
         if not self.ledger.add_order(order, self.mode, now):
             return "duplicate"
         if problem := self.wire.review(order):
             self.ledger.order_status(order.client_id, "rejected")
             self.ledger.event(now, "review", f"{order.symbol}: {problem}")
             return "rejected"
+
+        # Place it once. The user may have stopped trading in the meantime, so check again.
         self._require_unlocked()
         try:
             ref = self.wire.place(order)

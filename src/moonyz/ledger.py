@@ -38,7 +38,23 @@ CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT);
 """
 
 
+def model_from(model: type, record: sqlite3.Row):
+    """A Signal or Position from the columns that carry the same names."""
+    return model(**{field: record[field] for field in model.model_fields})
+
+
+ARTICLE_COLUMNS = ("id", "source", "url", "title", "body", "published")
+
+
+def article_from(record: sqlite3.Row) -> Article:
+    """An article as it was saved. Its tickers are stored as JSON."""
+    saved = {column: record[column] for column in ARTICLE_COLUMNS}
+    return Article(**saved, symbols=json.loads(record["symbols"]))
+
+
 class Ledger:
+    """The agent's memory. Every table is in SCHEMA."""
+
     def __init__(self, path: Path | str):
         self.db = sqlite3.connect(path, isolation_level=None)
         self.db.row_factory = sqlite3.Row
@@ -47,6 +63,7 @@ class Ledger:
 
     @contextmanager
     def atomic(self):
+        """Everything inside is saved together, or not at all if anything fails."""
         self.db.execute("BEGIN IMMEDIATE")
         try:
             yield
@@ -58,10 +75,11 @@ class Ledger:
     def rows(self, sql: str, *args) -> list[sqlite3.Row]:
         return self.db.execute(sql, args).fetchall()
 
-    # settings and events
+    # Settings and events
+
     def get(self, key: str) -> str | None:
-        found = self.rows("SELECT value FROM kv WHERE key=?", key)
-        return found[0]["value"] if found else None
+        settings = self.rows("SELECT value FROM kv WHERE key=?", key)
+        return settings[0]["value"] if settings else None
 
     def set(self, key: str, value: str | None) -> None:
         if value is None:
@@ -72,38 +90,37 @@ class Ledger:
     def event(self, now: datetime, kind: str, detail: str) -> None:
         self.db.execute("INSERT INTO events VALUES(?,?,?)", (now.isoformat(), kind, detail))
 
-    # news
+    # News
+
     def known(self, article_id: str) -> bool:
         return bool(self.rows("SELECT 1 FROM articles WHERE id=?", article_id))
 
-    def add_article(self, a: Article, status: str, now: datetime) -> bool:
-        cur = self.db.execute(
+    def add_article(self, article: Article, status: str, now: datetime) -> bool:
+        """Save an article once. False means it was already there."""
+        # Tickers go in as JSON and times as text, because SQLite has no types for them.
+        inserted = self.db.execute(
             "INSERT OR IGNORE INTO articles(id,source,url,title,body,published,symbols,status,seen)"
             " VALUES(?,?,?,?,?,?,?,?,?)",
             (
-                a.id,
-                a.source,
-                a.url,
-                a.title,
-                a.body,
-                a.published.isoformat(),
-                json.dumps(a.symbols),
+                article.id,
+                article.source,
+                article.url,
+                article.title,
+                article.body,
+                article.published.isoformat(),
+                json.dumps(article.symbols),
                 status,
                 now.isoformat(),
             ),
         )
-        return cur.rowcount == 1
+        return inserted.rowcount == 1
 
     def matched(self) -> list[Article]:
-        return [
-            Article(
-                **{k: r[k] for k in ("id", "source", "url", "title", "body", "published")},
-                symbols=json.loads(r["symbols"]),
-            )
-            for r in self.rows(
-                "SELECT * FROM articles WHERE status='matched' ORDER BY published DESC"
-            )
-        ]
+        """Articles waiting for Claude, newest first."""
+        waiting = self.rows(
+            "SELECT * FROM articles WHERE status='matched' ORDER BY published DESC"
+        )
+        return [article_from(record) for record in waiting]
 
     def article_status(self, article_id: str, status: str) -> None:
         self.db.execute("UPDATE articles SET status=? WHERE id=?", (status, article_id))
@@ -115,26 +132,30 @@ class Ledger:
             (max_attempts, article_id),
         )
 
-    # signals and decisions
-    def add_signal(self, s: Signal, now: datetime) -> None:
+    # Signals and decisions
+
+    def add_signal(self, signal: Signal, now: datetime) -> None:
+        # Every signal starts as pending, until a trade is decided on.
         self.db.execute(
             "INSERT OR IGNORE INTO signals VALUES(?,?,?,?,?,?,?,?,?,?,'pending')",
             (
-                s.id,
-                s.article_id,
-                s.symbol,
-                s.direction,
-                s.confidence,
-                s.horizon_days,
-                s.quote,
-                s.reason,
-                s.published.isoformat(),
+                signal.id,
+                signal.article_id,
+                signal.symbol,
+                signal.direction,
+                signal.confidence,
+                signal.horizon_days,
+                signal.quote,
+                signal.reason,
+                signal.published.isoformat(),
                 now.isoformat(),
             ),
         )
 
     def signals(self, status: str | None = None, since: datetime | None = None) -> list[Signal]:
-        found = self.rows(
+        """Saved signals, surest first, optionally with one status or from a certain time on."""
+        # A filter that is not given is NULL, which lets everything through.
+        matching = self.rows(
             "SELECT * FROM signals WHERE (? IS NULL OR status=?) AND (? IS NULL OR created>=?)"
             " ORDER BY confidence DESC, id",
             status,
@@ -142,7 +163,7 @@ class Ledger:
             since and since.isoformat(),
             since and since.isoformat(),
         )
-        return [Signal(**{k: r[k] for k in Signal.model_fields}) for r in found]
+        return [model_from(Signal, record) for record in matching]
 
     def signal_status(self, signal_id: str, status: str) -> None:
         self.db.execute("UPDATE signals SET status=? WHERE id=?", (status, signal_id))
@@ -157,30 +178,33 @@ class Ledger:
         reason: str,
         signal_id: str | None = None,
     ) -> None:
+        # Refusals are recorded too, with the reason.
         self.db.execute(
             "INSERT INTO decisions(time,mode,signal_id,symbol,action,approved,reason)"
             " VALUES(?,?,?,?,?,?,?)",
             (now.isoformat(), mode, signal_id, symbol, action, int(approved), reason),
         )
 
-    # orders
-    def add_order(self, o: Order, mode: str, now: datetime) -> bool:
+    # Orders
+
+    def add_order(self, order: Order, mode: str, now: datetime) -> bool:
         """Record intent before acting. False means this exact order was already handled."""
-        cur = self.db.execute(
+        # The ID comes from the signal, so a repeat finds the row already there.
+        inserted = self.db.execute(
             "INSERT OR IGNORE INTO orders VALUES(?,?,?,?,?,?,?,?,'submitting',NULL,?)",
             (
-                o.client_id,
+                order.client_id,
                 mode,
-                o.symbol,
-                o.side,
-                o.qty,
-                o.tier,
-                o.reason,
-                o.signal_id,
+                order.symbol,
+                order.side,
+                order.qty,
+                order.tier,
+                order.reason,
+                order.signal_id,
                 now.isoformat(),
             ),
         )
-        return cur.rowcount == 1
+        return inserted.rowcount == 1
 
     def order_status(self, client_id: str, status: str, ref: str | None = None) -> None:
         self.db.execute(
@@ -193,46 +217,65 @@ class Ledger:
             "SELECT * FROM orders WHERE mode=? AND status IN ('submitting','unknown','open')", mode
         )
 
-    def add_fill(self, f: Fill) -> None:
+    def add_fill(self, fill: Fill) -> None:
         """Record a fill and update the position it opens or closes. Call inside atomic()."""
-        o = self.rows("SELECT * FROM orders WHERE client_id=?", f.client_id)[0]
+        # What was filled, and at what price.
+        order = self.rows("SELECT * FROM orders WHERE client_id=?", fill.client_id)[0]
         self.db.execute(
             "INSERT INTO fills VALUES(?,?,?,?,?)",
-            (f.client_id, f.price, f.qty, f.fee, f.time.isoformat()),
+            (fill.client_id, fill.price, fill.qty, fill.fee, fill.time.isoformat()),
         )
-        side = "long" if o["side"] in ("buy", "sell") else "short"
-        if o["side"] in ("buy", "short"):
-            self.db.execute(
-                "INSERT INTO positions(mode,symbol,side,tier,qty,entry_price,opened,fee)"
-                " VALUES(?,?,?,?,?,?,?,?)",
-                (
-                    o["mode"],
-                    o["symbol"],
-                    side,
-                    o["tier"],
-                    f.qty,
-                    f.price,
-                    f.time.isoformat(),
-                    f.fee,
-                ),
-            )
+
+        # Buying and shorting open a position. Selling and covering close one.
+        if order["side"] in ("buy", "short"):
+            self._open_position(order, fill)
         else:
-            cur = self.db.execute(
-                "UPDATE positions SET closed=?, exit_price=?, fee=fee+? WHERE mode=? AND symbol=?"
-                " AND side=? AND closed IS NULL AND ABS(qty-?)<1e-6",
-                (f.time.isoformat(), f.price, f.fee, o["mode"], o["symbol"], side, f.qty),
+            self._close_position(order, fill)
+        self.order_status(fill.client_id, "filled")
+
+    def _open_position(self, order: sqlite3.Row, fill: Fill) -> None:
+        # A short is a bet on a fall, so it is kept apart from shares that are owned.
+        self.db.execute(
+            "INSERT INTO positions(mode,symbol,side,tier,qty,entry_price,opened,fee)"
+            " VALUES(?,?,?,?,?,?,?,?)",
+            (
+                order["mode"],
+                order["symbol"],
+                "long" if order["side"] == "buy" else "short",
+                order["tier"],
+                fill.qty,
+                fill.price,
+                fill.time.isoformat(),
+                fill.fee,
+            ),
+        )
+
+    def _close_position(self, order: sqlite3.Row, fill: Fill) -> None:
+        """Only an open position of exactly this size can be closed. Anything else is an error."""
+        # The small allowance is for rounding in the number of shares.
+        updated = self.db.execute(
+            "UPDATE positions SET closed=?, exit_price=?, fee=fee+? WHERE mode=? AND symbol=?"
+            " AND side=? AND closed IS NULL AND ABS(qty-?)<1e-6",
+            (
+                fill.time.isoformat(),
+                fill.price,
+                fill.fee,
+                order["mode"],
+                order["symbol"],
+                "long" if order["side"] == "sell" else "short",
+                fill.qty,
+            ),
+        )
+        if updated.rowcount != 1:
+            raise ValueError(
+                f"{order['side']} {fill.qty} {order['symbol']} matches no open position"
             )
-            if cur.rowcount != 1:
-                raise ValueError(f"{o['side']} {f.qty} {o['symbol']} matches no open position")
-        self.order_status(f.client_id, "filled")
 
     def positions(self, mode: str) -> list[Position]:
-        return [
-            Position(**{k: r[k] for k in Position.model_fields})
-            for r in self.rows(
-                "SELECT * FROM positions WHERE mode=? AND closed IS NULL ORDER BY id", mode
-            )
-        ]
+        still_open = self.rows(
+            "SELECT * FROM positions WHERE mode=? AND closed IS NULL ORDER BY id", mode
+        )
+        return [model_from(Position, record) for record in still_open]
 
     def fills(self, mode: str) -> list[sqlite3.Row]:
         return self.rows(
@@ -241,13 +284,21 @@ class Ledger:
             mode,
         )
 
+    # Account value and Claude usage
+
     def add_equity(self, now: datetime, mode: str, value: float) -> None:
         self.db.execute("INSERT INTO equity VALUES(?,?,?)", (now.isoformat(), mode, value))
 
     def add_usage(
-        self, now: datetime, model: str, ok: bool, tokens_in: int, tokens_out: int, cost: float
+        self,
+        now: datetime,
+        model: str,
+        answered: bool,
+        tokens_in: int,
+        tokens_out: int,
+        cost: float,
     ) -> None:
         self.db.execute(
             "INSERT INTO usage VALUES(?,?,?,?,?,?)",
-            (now.isoformat(), model, int(ok), tokens_in, tokens_out, cost),
+            (now.isoformat(), model, int(answered), tokens_in, tokens_out, cost),
         )

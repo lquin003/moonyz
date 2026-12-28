@@ -26,11 +26,16 @@ class Market:
         self.now, self.prices, self.age, self.spread = NOON, {}, 0, 0.001
 
     def quotes(self, symbols):
-        return {s: Quote(symbol=s, bid=self.prices[s] * (1 - self.spread / 2),
-                         ask=self.prices[s] * (1 + self.spread / 2),
-                         time=self.now - timedelta(seconds=self.age))
-                for s in symbols if s in self.prices}
+        return {symbol: self._quote(symbol) for symbol in symbols if symbol in self.prices}
 
+    def _quote(self, symbol):
+        half_spread = self.spread / 2
+        return Quote(symbol=symbol, bid=self.prices[symbol] * (1 - half_spread),
+                     ask=self.prices[symbol] * (1 + half_spread),
+                     time=self.now - timedelta(seconds=self.age))
+
+
+# Ready-made news, signals and Claude answers. Each test changes only what it is about.
 
 def article(symbol="AAPL", key="a", text="Apple Inc raised its full year guidance today.", hours=1):
     return Article(id=f"{symbol}-{key}", source="wires", url="https://example.com/x",
@@ -64,10 +69,14 @@ def answer(symbol="AAPL", direction="up", confidence=0.8, index=0,
 
 @pytest.fixture
 def make(config, tmp_path):
+    """Builds a whole agent with a pretend market, news feed and Claude."""
     def build(articles=(), claude=None, broker=None):
         market = Market()
         ledger = Ledger(tmp_path / "test.db")
-        feed = SimpleNamespace(pull=lambda env: list(articles), full_text=lambda a, env: a.body)
+
+        # A feed that always holds the same articles.
+        feed = SimpleNamespace(pull=lambda env: list(articles),
+                               full_text=lambda article, env: article.body)
         agent = Agent(config, ledger, broker or PaperBroker(ledger, market, config.paper), tmp_path,
                       {}, {"wires": feed}, claude or Claude(), lambda: market.now)
         return SimpleNamespace(agent=agent, market=market, ledger=ledger, config=config,

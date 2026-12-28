@@ -16,10 +16,10 @@ they are done, and add new ideas here.
 - [ ] **2. Most reliable news source.** Find which source to focus trades on. Measure three things
   separately: whether it arrives, whether it is accurate and early, and whether it improves
   predictions on unseen months.
-- [ ] **3. Ten years of news** from the sources chosen in item 2. SEC 8-Ks are confirmed to go back
-  that far: `moonyz download --years 10` has saved about 12,200 for the companies
-  in `universe.csv`, and running it again fetches only what is missing. Download one at a time, because the SEC
-  refuses requests that come too fast. Hourly prices go back only two years, so use daily ones.
+- [ ] **3. Ten years of news** from the sources chosen in item 2. The SEC part is done:
+  `moonyz download --years 10` saved all 12,297 8-Ks of the companies in `universe.csv`, and running
+  it again fetches only new ones. Download one at a time, because the SEC refuses requests that come
+  too fast. Hourly prices go back only two years, so use daily ones.
 - [ ] **4. Existing projects.** Search GitHub for repos with trained models that predict stocks or
   place trades from news. Check their license, how they avoid testing on data they learned from, and
   whether they report results after costs. Read their code before running any of it.

@@ -6,7 +6,7 @@ from moonyz.market import holidays, is_open, news_is_fresh, session
 
 
 def test_2026_holidays():
-    assert holidays(2026) == {date(2026, *d) for d in (
+    assert holidays(2026) == {date(2026, month, day) for month, day in (
         (1, 1), (1, 19), (2, 16), (4, 3), (5, 25), (6, 19), (7, 3), (9, 7), (11, 26), (12, 25))}
 
 

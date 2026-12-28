@@ -12,23 +12,30 @@ DECISION = re.compile(
     r"removes|limits)\b", re.IGNORECASE)
 
 
+def _is_news(feed: str, item: dict[str, str]) -> bool:
+    return feed != DRUGS or bool(DECISION.search(item["title"]))
+
+
+def _article(item: dict[str, str]) -> Article:
+    url = item["link"].replace("http://", "https://", 1)
+    return Article(id=make_id("fda", url), source="fda", url=url, title=item["title"],
+                   body=to_text(item["description"]), published=parse_time(item["pubDate"]))
+
+
+def _feed_articles(feed: str) -> list[Article]:
+    return [_article(item) for item in rss_items(fetch(feed)) if _is_news(feed, item)]
+
+
 def pull(env: dict[str, str]) -> list[Article]:
-    found = {}
-    for feed in (PRESS, DRUGS):
-        for item in rss_items(fetch(feed)):
-            if feed == DRUGS and not DECISION.search(item["title"]):
-                continue
-            url = item["link"].replace("http://", "https://", 1)
-            key = make_id("fda", url)
-            found[key] = Article(id=key, source="fda", url=url, title=item["title"],
-                                 body=to_text(item["description"]),
-                                 published=parse_time(item["pubDate"]))
-    return list(found.values())
+    # The two feeds overlap, so keep one copy of each article.
+    articles = _feed_articles(PRESS) + _feed_articles(DRUGS)
+    return list({article.id: article for article in articles}.values())
 
 
 def full_text(article: Article, env: dict[str, str]) -> str:
     if not article.url.startswith("https://www.fda.gov/"):
         return article.body
+    # Only the main part of the page, without menus. If it cannot be found, use the summary.
     html = fetch(article.url).decode("utf-8", "replace")
     start = html.find('role="main"')
     end = html.find("</article>", start)

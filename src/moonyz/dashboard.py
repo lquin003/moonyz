@@ -8,17 +8,20 @@ from .config import REPO, Config
 from .history import MARKET, Seen
 from .market import NY
 from .null import compare
-from .rubric import Bar, Recommendation, Rubric, score
-from .simulate import Result, every_call, outcome, simulate, wilson
+from .rubric import Bar, Profile, Recommendation, Rubric, score
+from .simulate import Result, Trade, every_call, outcome, simulate, wilson
 
+# Score ranges shown separately. The end of each is not included.
 BUCKETS = ((0, 45), (45, 65), (65, 101))
 
 
 def recommend(signals: list[Seen], bars: dict[str, list[Bar]], rubric: Rubric,
               config: Config) -> list[Recommendation]:
-    recs = [score(s, a, seen, bars.get(s.symbol, []), rubric, config.limits.max_news_age_hours)
-            for s, a, seen in signals]
-    return sorted(recs, key=lambda r: (r.seen, r.id), reverse=True)
+    """Score every signal, newest first."""
+    max_age = config.limits.max_news_age_hours
+    recs = [score(signal, article, seen, bars.get(signal.symbol, []), rubric, max_age)
+            for signal, article, seen in signals]
+    return sorted(recs, key=lambda rec: (rec.seen, rec.id), reverse=True)
 
 
 def _when(value: datetime | None) -> str | None:
@@ -26,60 +29,91 @@ def _when(value: datetime | None) -> str | None:
 
 
 def _hits(rows: list[dict]) -> dict:
-    done = [r["outcome"] for r in rows if r["outcome"]]
-    hits = sum(o["excess"] > 0 for o in done)
-    low, high = wilson(hits, len(done))
-    return {"n": len(done), "hits": hits, "low": low, "high": high,
-            "excess": sum(o["excess"] for o in done) / len(done) if done else None,
-            "unfinished": sum(not o["complete"] for o in done)}
+    """How often these recommendations beat the market, and by how much on average."""
+    outcomes = [row["outcome"] for row in rows if row["outcome"]]
+    hits = sum(outcome["excess"] > 0 for outcome in outcomes)
+    low, high = wilson(hits, len(outcomes))
+    average = (sum(outcome["excess"] for outcome in outcomes) / len(outcomes)
+               if outcomes else None)
+    return {"n": len(outcomes), "hits": hits, "low": low, "high": high, "excess": average,
+            "unfinished": sum(not outcome["complete"] for outcome in outcomes)}
 
 
-def _account(result: Result, start: float, null: dict) -> dict:
-    closed = [t for t in result.trades if t.closed]
-    return {"null": null, "equity": result.equity, "value": result.equity[-1][1] if result.equity else start,
-            "closed": len(closed), "wins": sum(t.profit > 0 for t in closed),
+def _bucket(rows: list[dict], start: int, end: int) -> dict:
+    """The hit rate of recommendations with a score from `start` up to, but not including, `end`."""
+    inside = [row for row in rows if start <= row["score"] < end]
+    return {"from": start, "to": min(end - 1, 100), **_hits(inside)}
+
+
+def _trade_row(trade: Trade) -> dict:
+    return {"symbol": trade.rec.symbol, "side": trade.side, "usd": trade.usd,
+            "opened": _when(trade.opened), "closed": _when(trade.closed),
+            "entry": trade.entry_price, "exit": trade.exit_price, "change": trade.change_pct,
+            "profit": trade.profit, "why": trade.why, "score": trade.rec.score}
+
+
+def _account(result: Result, starting_cash: float, null: dict | None) -> dict:
+    """One profile's simulated account, next to what random picks would have earned."""
+    closed = [trade for trade in result.trades if trade.closed]
+    return {"null": null, "equity": result.equity,
+            "value": result.equity[-1][1] if result.equity else starting_cash,
+            "closed": len(closed), "wins": sum(trade.profit > 0 for trade in closed),
             "open": len(result.trades) - len(closed),
-            "trades": [{"symbol": t.rec.symbol, "side": t.side, "usd": t.usd,
-                        "opened": _when(t.opened), "closed": _when(t.closed),
-                        "entry": t.entry_price, "exit": t.exit_price, "change": t.change_pct,
-                        "profit": t.profit, "why": t.why, "score": t.rec.score}
-                       for t in result.trades]}
+            "trades": [_trade_row(trade) for trade in result.trades]}
 
 
-def dataset(label: str, signals: list[Seen], articles: int, bars: dict[str, list[Bar]], rubric: Rubric,
-            config: Config) -> dict:
+def _plan(rec: Recommendation, profile: Profile, result: Result) -> dict:
+    """What one profile would do with a recommendation."""
+    return {"target": rec.target_pct(profile), "stop": profile.stop_pct.get(rec.tier),
+            "days": min(rec.horizon_days, profile.max_hold_days),
+            "skipped": result.skipped.get(rec.id)}
+
+
+def _rec_row(rec: Recommendation, bars: dict[str, list[Bar]], rubric: Rubric,
+             results: dict[str, Result]) -> dict:
+    """Everything the page shows about one recommendation."""
+    # The short names on the left are the ones the page's script uses.
+    measured = outcome(rec, bars.get(rec.symbol, []), bars.get(MARKET, []))
+    return {
+        "symbol": rec.symbol, "direction": rec.direction, "score": rec.score,
+        "points": rec.points, "confidence": rec.confidence, "risk": rec.risk,
+        "vol": rec.daily_vol_pct, "event": rec.event, "days": rec.horizon_days,
+        "price": rec.price, "entry": _when(rec.entry), "published": _when(rec.published),
+        "title": rec.title, "url": rec.url, "reason": rec.reason, "source": rec.source,
+        "blocked": rec.blocked,
+        "plan": {name: _plan(rec, profile, results[name])
+                 for name, profile in rubric.profiles.items()},
+        "outcome": measured and {"move": measured.move_pct, "excess": measured.excess_pct,
+                                 "days": measured.days, "complete": measured.complete}}
+
+
+def dataset(label: str, signals: list[Seen], articles: int, bars: dict[str, list[Bar]],
+            rubric: Rubric, config: Config) -> dict:
+    """One tab of the page: a set of signals, scored, simulated and compared with luck."""
+    # Score every signal, then let each profile trade on the scores.
     recs = recommend(signals, bars, rubric, config)
-    start, borrow = rubric.starting_cash, config.paper.borrow_fee_annual_pct
-    runs = {name: simulate(recs, bars, p, rubric, start, borrow)
-            for name, p in rubric.profiles.items()}
-    rows = []
-    for r in recs:
-        o = outcome(r, bars.get(r.symbol, []), bars.get(MARKET, []))
-        rows.append({
-            "symbol": r.symbol, "direction": r.direction, "score": r.score, "points": r.points,
-            "confidence": r.confidence, "risk": r.risk, "vol": r.daily_vol_pct, "event": r.event,
-            "days": r.horizon_days, "price": r.price, "entry": _when(r.entry),
-            "published": _when(r.published), "title": r.title, "url": r.url, "reason": r.reason,
-            "source": r.source, "blocked": r.blocked,
-            "plan": {n: {"target": r.target_pct(p), "stop": p.stop_pct.get(r.tier),
-                         "days": min(r.horizon_days, p.max_hold_days),
-                         "skipped": runs[n].skipped.get(r.id)}
-                     for n, p in rubric.profiles.items()},
-            "outcome": o and {"move": o.move_pct, "excess": o.excess_pct, "days": o.days,
-                              "complete": o.complete}})
-    usable = [r for r in rows if not r["blocked"]]
-    calls = every_call(recs, bars, rubric, borrow)
-    return {"label": label, "calls": {"n": len(calls), "null": compare(calls, bars, rubric, borrow)},
-            "articles": articles, "recs": rows, "start": start,
-            "accounts": {
-                n: _account(r, start, compare(r.trades, bars, rubric, borrow))
-                for n, r in runs.items()},
+    starting_cash, borrow_pct = rubric.starting_cash, config.paper.borrow_fee_annual_pct
+    results = {name: simulate(recs, bars, profile, rubric, starting_cash, borrow_pct)
+               for name, profile in rubric.profiles.items()}
+
+    # What happened after each recommendation, whether or not a profile traded it.
+    rows = [_rec_row(rec, bars, rubric, results) for rec in recs]
+    usable = [row for row in rows if not row["blocked"]]
+
+    # The same comparison with luck for every call, and for each profile.
+    calls = every_call(recs, bars, rubric, borrow_pct)
+    accounts = {
+        name: _account(result, starting_cash, compare(result.trades, bars, rubric, borrow_pct))
+        for name, result in results.items()}
+    return {"label": label,
+            "calls": {"n": len(calls), "null": compare(calls, bars, rubric, borrow_pct)},
+            "articles": articles, "recs": rows, "start": starting_cash, "accounts": accounts,
             "all": _hits(usable),
-            "buckets": [{"from": a, "to": min(b - 1, 100), **_hits(
-                [r for r in usable if a <= r["score"] < b])} for a, b in BUCKETS]}
+            "buckets": [_bucket(usable, start, end) for start, end in BUCKETS]}
 
 
 def page(data: dict) -> str:
+    """The finished web page, with its data inside."""
     # Headlines are untrusted, so nothing in them may end the script block.
     text = json.dumps(data, allow_nan=False)
     for char in "<>&\u2028\u2029":
@@ -90,6 +124,7 @@ def page(data: dict) -> str:
 
 def write(folder: Path, sets: dict[str, dict], rubric: Rubric, problems: list[str],
           now: datetime) -> Path:
+    """Save the page where only this user can read it."""
     path = folder / "dashboard.html"
     path.write_text(page({"made": _when(now), "sets": sets, "problems": problems,
                           "rubric": rubric.model_dump()}))

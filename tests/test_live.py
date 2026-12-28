@@ -21,7 +21,7 @@ from moonyz.robinhood import (
     refresh_if_needed,
 )
 
-Q = Quote(symbol="AAPL", bid=99.9, ask=100.0, time=NOON)
+QUOTE = Quote(symbol="AAPL", bid=99.9, ask=100.0, time=NOON)
 
 
 class FakeWire:
@@ -31,7 +31,7 @@ class FakeWire:
         self.held, self.placed, self.problem, self.lose_reply = {}, {}, None, False
 
     def quotes(self, symbols):
-        return {"AAPL": Q}
+        return {"AAPL": QUOTE}
 
     def positions(self):
         return dict(self.held)
@@ -71,7 +71,7 @@ def test_locked_without_the_file(live):
     broker, wire, folder = live
     (folder / "LIVE_UNLOCKED").unlink()
     with pytest.raises(BrokerError, match="locked"):
-        broker.submit(order(), Q, NOON)
+        broker.submit(order(), QUOTE, NOON)
     with pytest.raises(BrokerError, match="locked"):
         Robinhood(folder).call("place_equity_order", {})
     assert not wire.placed
@@ -81,7 +81,7 @@ def test_stop_file_blocks_live_orders(live):
     broker, wire, folder = live
     (folder / "STOP").touch()
     with pytest.raises(BrokerError, match="stopped"):
-        broker.submit(order(), Q, NOON)
+        broker.submit(order(), QUOTE, NOON)
     with pytest.raises(BrokerError, match="stopped"):
         Robinhood(folder).call("place_equity_order", {})
     assert not wire.placed
@@ -91,30 +91,30 @@ def test_stop_file_blocks_live_orders(live):
 def test_shorts_oversells_and_oversized_buys_never_reach_robinhood(live, bad):
     broker, wire, _ = live
     with pytest.raises(BrokerError):
-        broker.submit(bad, Q, NOON)
+        broker.submit(bad, QUOTE, NOON)
     assert not wire.placed
 
 
 def test_buy_then_sell(live):
     broker, wire, _ = live
-    assert broker.submit(order(), Q, NOON) == "filled"
-    assert broker.submit(order(), Q, NOON) == "duplicate"
+    assert broker.submit(order(), QUOTE, NOON) == "filled"
+    assert broker.submit(order(), QUOTE, NOON) == "duplicate"
     assert len(wire.placed) == 1 and broker.positions()[0].qty == 0.5
-    assert broker.submit(order("sell", key="2"), Q, NOON) == "filled"
+    assert broker.submit(order("sell", key="2"), QUOTE, NOON) == "filled"
     assert broker.positions() == []
 
 
 def test_failed_review_places_nothing(live):
     broker, wire, _ = live
     wire.problem = "not tradable"
-    assert broker.submit(order(), Q, NOON) == "rejected" and not wire.placed
+    assert broker.submit(order(), QUOTE, NOON) == "rejected" and not wire.placed
 
 
 def test_unclear_result_is_looked_up_not_retried(live):
     broker, wire, _ = live
     wire.lose_reply = True
     with pytest.raises(BrokerError, match="unclear"):
-        broker.submit(order(), Q, NOON)
+        broker.submit(order(), QUOTE, NOON)
     broker.reconcile(NOON)
     assert broker.positions()[0].qty == 0.5 and len(wire.placed) == 1
 
@@ -169,25 +169,30 @@ def test_token_refresh(tmp_path):
 
 
 def test_sign_in_survives_idle_connections_and_old_tabs():
+    # Find a free port, and wait there for the browser.
     with socket.create_server(("127.0.0.1", 0)) as probe:
         port = probe.getsockname()[1]
-    sign_in, got = BrowserSignIn(port), []
+    sign_in, answers = BrowserSignIn(port), []
     sign_in.state = "new"
-    waiting = threading.Thread(target=lambda: got.append(sign_in.wait()), daemon=True)
+    waiting = threading.Thread(target=lambda: answers.append(sign_in.wait()), daemon=True)
     waiting.start()
+
+    # Open a connection that never says anything, as browsers do.
     for _ in range(50):
         try:
             idle = socket.create_connection(("127.0.0.1", port))
             break
         except ConnectionRefusedError:
             time.sleep(0.05)
+
+    # An answer from an older tab is refused, and the right one is accepted.
     with idle:
         base = f"http://127.0.0.1:{port}/callback"
         assert "older" in httpx.get(base, params={"code": "a", "state": "old"}, timeout=3).text
-        assert not got
+        assert not answers
         assert "received" in httpx.get(base, params={"code": "b", "state": "new"}, timeout=3).text
         waiting.join(3)
-    assert got == [("b", "new")]
+    assert answers == [("b", "new")]
 
 
 class FakeServer:
@@ -214,16 +219,20 @@ class FakeServer:
             "buying_power": "900", "unleveraged_buying_power": "290"}}
 
     def get_equity_positions(self, account_number, cursor=None):
-        row = {"symbol": "KO" if cursor else "AAPL", "quantity": "0.5000"}
-        return {"positions": [row], "next": "" if cursor else "more"}
+        entry = {"symbol": "KO" if cursor else "AAPL", "quantity": "0.5000"}
+        return {"positions": [entry], "next": "" if cursor else "more"}
 
     def get_equity_quotes(self, symbols):
         assert len(symbols) <= 20
-        return {"results": [{"symbol": s, "quote": {
-            "symbol": s, "bid_price": "99.9", "ask_price": None if s == "NONE" else "100.1",
-            "venue_bid_time": "2026-12-22T17:00:00Z", "venue_ask_time": "2026-12-22T16:59:00Z",
-            "state": "inactive" if s == "DEAD" else "active", "has_traded": True}}
-            for s in symbols]}
+        return {"results": [{"symbol": symbol, "quote": self._quote(symbol)} for symbol in symbols]}
+
+    def _quote(self, symbol):
+        """NONE has no buyers or sellers, and DEAD is not trading."""
+        return {"symbol": symbol, "bid_price": "99.9",
+                "ask_price": None if symbol == "NONE" else "100.1",
+                "venue_bid_time": "2026-12-22T17:00:00Z",
+                "venue_ask_time": "2026-12-22T16:59:00Z",
+                "state": "inactive" if symbol == "DEAD" else "active", "has_traded": True}
 
     def review_equity_order(self, **args):
         return {"order_checks": self.checks, "customer_approval_required": self.approval}
@@ -241,7 +250,7 @@ class FakeServer:
 
 def test_wire_reads_quotes_and_account():
     wire = RobinhoodWire(FakeServer())
-    quotes = wire.quotes(["AAPL", "NONE", "DEAD"] + [f"X{i}" for i in range(20)])
+    quotes = wire.quotes(["AAPL", "NONE", "DEAD"] + [f"X{number}" for number in range(20)])
     assert quotes["AAPL"].bid == 99.9 and quotes["AAPL"].time.minute == 59
     assert "NONE" not in quotes and quotes["DEAD"].halted and len(quotes) == 22
     assert wire.positions() == {"AAPL": 0.5, "KO": 0.5}
@@ -253,7 +262,7 @@ def test_wire_places_in_the_agent_account_only(config, tmp_path):
     (tmp_path / "LIVE_UNLOCKED").touch()
     server = FakeServer()
     broker = LiveBroker(Ledger(tmp_path / "t.db"), RobinhoodWire(server), config.limits, tmp_path)
-    assert broker.submit(order(key="abc"), Q, NOON) == "filled"
+    assert broker.submit(order(key="abc"), QUOTE, NOON) == "filled"
     [sent] = [args for tool, args in server.calls if tool == "place_equity_order"]
     assert sent == {"account_number": "agent", "symbol": "AAPL", "side": "buy", "type": "market",
                     "quantity": "0.500000", "time_in_force": "gfd",
@@ -267,18 +276,18 @@ def test_review_warnings_block_the_order(config, tmp_path, checks, approval):
     server = FakeServer()
     server.checks, server.approval = checks, approval
     broker = LiveBroker(Ledger(tmp_path / "t.db"), RobinhoodWire(server), config.limits, tmp_path)
-    assert broker.submit(order(), Q, NOON) == "rejected" and not server.orders
+    assert broker.submit(order(), QUOTE, NOON) == "rejected" and not server.orders
 
 
 def test_order_states():
     server = FakeServer()
     wire = RobinhoodWire(server)
     assert wire.find(order(), None) == "missing"
-    row = {"ref_id": "1", "state": "queued", "cumulative_quantity": "0", "average_price": None,
+    entry = {"ref_id": "1", "state": "queued", "cumulative_quantity": "0", "average_price": None,
            "fees": "0", "last_transaction_at": None}
-    server.orders = [row]
+    server.orders = [entry]
     assert wire.find(order(), None) == "open"
-    row["state"] = "rejected"
+    entry["state"] = "rejected"
     assert wire.find(order(), None) == "cancelled"
 
 

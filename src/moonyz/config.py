@@ -65,20 +65,22 @@ def state_dir() -> Path:
     return path
 
 
-def _merge(base: dict, over: dict) -> dict:
-    out = dict(base)
-    for key, value in over.items():
-        both = isinstance(value, dict) and isinstance(out.get(key), dict)
-        out[key] = _merge(out[key], value) if both else value
-    return out
+def _merge(defaults: dict, overrides: dict) -> dict:
+    """The defaults, with any setting that also appears in `overrides` replaced, table by table."""
+    merged = dict(defaults)
+    for key, value in overrides.items():
+        both_tables = isinstance(value, dict) and isinstance(merged.get(key), dict)
+        merged[key] = _merge(merged[key], value) if both_tables else value
+    return merged
 
 
 def load_config() -> Config:
-    data = tomllib.loads((REPO / "config.toml").read_text())
+    settings = tomllib.loads((REPO / "config.toml").read_text())
+    # The user's private settings win over the defaults in the repo.
     local = state_dir() / "config.local.toml"
     if local.exists():
-        data = _merge(data, tomllib.loads(local.read_text()))
-    return Config.model_validate(data)
+        settings = _merge(settings, tomllib.loads(local.read_text()))
+    return Config.model_validate(settings)
 
 
 def load_env() -> dict[str, str]:
@@ -86,9 +88,10 @@ def load_env() -> dict[str, str]:
     path = state_dir() / ".env"
     if not path.exists():
         return {}
+    # Skip comments and anything that is not a setting.
     pairs = (
         line.split("=", 1)
         for line in path.read_text().splitlines()
         if "=" in line and not line.lstrip().startswith("#")
     )
-    return {k.strip(): v.strip().strip("\"'") for k, v in pairs}
+    return {name.strip(): value.strip().strip("\"'") for name, value in pairs}

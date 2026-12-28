@@ -132,8 +132,8 @@ class Recommendation:
 
 # The first match wins, so the order matters.
 EVENTS = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in (
-    ("offering", (r"public offering|registered direct|private placement|convertible (?:senior )?note"
-                 r"|at-the-market|senior notes")),
+    ("offering", (r"public offering|registered direct|private placement"
+                 r"|convertible (?:senior )?note|at-the-market|senior notes")),
     ("merger", r"\bmerger|\bacqui(?:re|res|red|sition)\b|tender offer|buyout|divest"),
     ("regulatory", (r"\bFDA\b|\bEMA\b|\bCHMP\b|complete response letter|\bPDUFA\b|\bBLA\b|\bNDA\b"
                    r"|marketing authori[sz]ation|clinical hold")),
@@ -145,27 +145,28 @@ EVENTS = [(name, re.compile(pattern, re.IGNORECASE)) for name, pattern in (
                    r"|board of directors|\bresign|\bappoint")))]
 
 
+def _first_event(text: str) -> str | None:
+    return next((name for name, pattern in EVENTS if pattern.search(text)), None)
+
+
 def event_type(signal: Signal, article: Article) -> str:
     """From the quote and headline first: a filing's full text mentions nearly everything."""
-    for text in (signal.quote, article.title, signal.reason):
-        for name, pattern in EVENTS:
-            if pattern.search(text):
-                return name
-    return "other"
+    texts = (signal.quote, article.title, signal.reason)
+    kinds = (_first_event(text) for text in texts)
+    return next((kind for kind in kinds if kind), "other")
 
 
 def between(value: float, zero: float, full: float) -> float:
+    """How far a value is from `zero` (0) to `full` (1), and never outside that range."""
     return min(1.0, max(0.0, (value - zero) / (full - zero)))
 
 
 def daily_volatility(bars: list[Bar], before: datetime, days: int) -> tuple[float, int]:
     """Standard deviation of daily close-to-close moves in percent, and how many moves went in."""
-    closes: dict = {}
-    for bar in bars:
-        if bar.end <= before:
-            closes[bar.start.astimezone(NY).date()] = bar.close
+    # The last price of each day replaces the earlier ones, which leaves the close.
+    closes = {bar.start.astimezone(NY).date(): bar.close for bar in bars if bar.end <= before}
     prices = list(closes.values())[-(days + 1):]
-    moves = [math.log(b / a) * 100 for a, b in itertools.pairwise(prices)]
+    moves = [math.log(today / yesterday) * 100 for yesterday, today in itertools.pairwise(prices)]
     return (statistics.stdev(moves) if len(moves) > 1 else 0.0), len(moves)
 
 
@@ -174,51 +175,76 @@ def room_share(moved_sigma: float, scales: Scales) -> float:
     return 1 - between(abs(moved_sigma), scales.room_free_sigma, scales.room_gone_sigma)
 
 
+def _hours_since(published: datetime, bars: list[Bar]) -> float:
+    """Hours the market has been open since the news, up to the end of `bars`."""
+    return sum((bar.end - max(bar.start, published)) / timedelta(hours=1) for bar in bars
+               if bar.end > published)
+
+
+def _risk(volatility: float, tier: str, event: str, scales: Scales) -> Risk:
+    # One biotech readout can move the price past any stop.
+    biotech_readout = tier == "small" and event in ("clinical", "regulatory")
+    if volatility >= scales.high_risk_pct or biotech_readout:
+        return "high"
+    return "medium" if volatility >= scales.medium_risk_pct or tier == "small" else "low"
+
+
 def score(signal: Signal, article: Article, seen: datetime, bars: list[Bar], rubric: Rubric,
           max_news_age_hours: float) -> Recommendation:
     """Uses only prices from before the entry hour, plus the price at which it opens."""
     scales, tier = rubric.scales, universe()[signal.symbol].tier
     event = event_type(signal, article)
-    base = {"id": signal.id, "symbol": signal.symbol, "tier": tier, "direction": signal.direction,
-            "confidence": signal.confidence, "event": event, "source": article.source,
-            "title": article.title, "url": article.url, "reason": signal.reason,
-            "published": article.published, "seen": seen,
-            "horizon_days": max(1, min(signal.horizon_days, scales.max_horizon_days))}
-    vol, count = daily_volatility(bars, article.published, scales.volatility_days)
-    if count < scales.min_volatility_days or vol <= 0:
-        return Recommendation(**base, blocked="not enough price history")
-    at = bisect_left(bars, seen, key=lambda b: b.start)
-    entry = bars[at].start if at < len(bars) else None
-    price = bars[at].open if entry else bars[-1].close
-    before = [b for b in bars if b.end <= article.published][-1].close
+    details = {
+        "id": signal.id, "symbol": signal.symbol, "tier": tier, "direction": signal.direction,
+        "confidence": signal.confidence, "event": event, "source": article.source,
+        "title": article.title, "url": article.url, "reason": signal.reason,
+        "published": article.published, "seen": seen,
+        "horizon_days": max(1, min(signal.horizon_days, scales.max_horizon_days))}
+
+    # Without a normal daily swing to compare with, no move can be judged.
+    volatility, count = daily_volatility(bars, article.published, scales.volatility_days)
+    if count < scales.min_volatility_days or volatility <= 0:
+        return Recommendation(**details, blocked="not enough price history")
+
+    # The first hour that opened after the news was seen, or the latest price if there is none yet.
+    position = bisect_left(bars, seen, key=lambda bar: bar.start)
+    entry = bars[position].start if position < len(bars) else None
+    price = bars[position].open if entry else bars[-1].close
+
+    # How far the price has already moved in the predicted direction, in normal daily swings.
+    price_before = [bar for bar in bars if bar.end <= article.published][-1].close
     sign = 1 if signal.direction == "up" else -1
-    moved = sign * (price / before - 1) * 100 / vol
-    hours = sum((b.end - max(b.start, article.published)) / timedelta(hours=1) for b in bars[:at]
-                if b.end > article.published)
-    share = {"confidence": between(signal.confidence, rubric.confidence.zero,
-                                   rubric.confidence.full),
-             "event": rubric.events[event],
-             "source": rubric.sources.get(article.source, 0.0),
-             "freshness": 1 - between(hours, 0, scales.stale_hours),
-             "room": room_share(moved, scales)}
-    points = {k: round(v * getattr(rubric.weights, k), 1) for k, v in share.items()}
-    if vol >= scales.high_risk_pct or (tier == "small" and event in ("clinical", "regulatory")):
-        risk = "high"  # one biotech readout can move the price past any stop
-    else:
-        risk = "medium" if vol >= scales.medium_risk_pct or tier == "small" else "low"
+    moved = sign * (price / price_before - 1) * 100 / volatility
+
+    # The share of each part's points that it earns.
+    age_hours = _hours_since(article.published, bars[:position])
+    shares = {
+        "confidence": between(signal.confidence, rubric.confidence.zero, rubric.confidence.full),
+        "event": rubric.events[event],
+        "source": rubric.sources.get(article.source, 0.0),
+        "freshness": 1 - between(age_hours, 0, scales.stale_hours),
+        "room": room_share(moved, scales)}
+    points = {part: round(share * getattr(rubric.weights, part), 1)
+              for part, share in shares.items()}
+
+    # Reasons that rule it out whatever the score.
     blocked = None
     if signal.direction == "neutral":
         blocked = "no direction"
     elif not news_is_fresh(article.published, entry or seen, max_news_age_hours):
         blocked = "news too old by the time it could be traded"
-    return Recommendation(**base, points=points, score=round(sum(points.values()), 1), risk=risk,
-                          daily_vol_pct=round(vol, 3), entry=entry, price=price, blocked=blocked)
+    return Recommendation(
+        **details, points=points, score=round(sum(points.values()), 1),
+        risk=_risk(volatility, tier, event, scales), daily_vol_pct=round(volatility, 3),
+        entry=entry, price=price, blocked=blocked)
 
 
 def refusal(rec: Recommendation, profile: Profile) -> str | None:
     """Why this profile passes on it, or None if it is recommended."""
     if rec.blocked:
         return rec.blocked
+
+    # Kinds of trade the profile does not make.
     if rec.tier not in profile.position_usd:
         return f"{rec.tier} is not traded"
     if rec.direction == "down" and not profile.shorts:
@@ -227,6 +253,8 @@ def refusal(rec: Recommendation, profile: Profile) -> str | None:
         return "only company stocks are shorted"
     if rec.risk == "high" and not profile.high_risk:
         return "risk too high"
+
+    # Not convincing enough for this profile.
     if rec.confidence < profile.min_confidence:
         return f"confidence {rec.confidence:.2f} below {profile.min_confidence:.2f}"
     if rec.score < profile.min_score:

@@ -45,7 +45,8 @@ GARBLED = 0.05        # share of words; measured on 12,195 filings
 def garbled(text: str, words: int = 900) -> bool:
     """Whether the text looks like a file or font that was not decoded, instead of language."""
     shown = text.split()[:words]
-    odd = sum("\ufffd" in w or len(set(SYMBOL.findall(w))) >= 2 for w in shown)
+    # A word is odd if it could not be decoded, or mixes several symbols that prose never uses.
+    odd = sum("\ufffd" in word or len(set(SYMBOL.findall(word))) >= 2 for word in shown)
     return len(shown) >= 20 and odd / len(shown) > GARBLED
 
 
@@ -58,11 +59,14 @@ def routine(source: str, body: str) -> bool:
     """A filing not worth a Claude call. A new or departing chief executive or finance chief is."""
     if source != "edgar":
         return False
-    found = items(body) - {ATTACHMENT}
-    if not found or not found <= ROUTINE:
+    # Every item must be routine. One item of real news is enough to keep the filing.
+    reported = items(body) - {ATTACHMENT}
+    if not reported or not reported <= ROUTINE:
         return False
+
+    # A change at the very top of a company does matter.
     text = condense(body, ROUTINE_WORDS)
-    return not ("5.02" in found and TOP_JOB.search(text) and CHANGE.search(text))
+    return not ("5.02" in reported and TOP_JOB.search(text) and CHANGE.search(text))
 
 
 def _is_filler(sentence: str) -> bool:
