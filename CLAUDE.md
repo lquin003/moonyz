@@ -10,11 +10,11 @@ At the start of each session, show this list to the user and ask which item to w
 have already asked for something else. Don't start an item without being asked. Tick items off when
 they are done, and add new ideas here.
 
-- [ ] **1. Neural network.** Train one and compare it with the logistic regression in
+- [ ] **1. Neural network.** *Paused on 2026-12-29 until item 5 is settled.* Train one and compare it with the logistic regression in
   `research/src/moonyz_research/textmodel.py`, on the same articles and the same unseen months.
   Include boosted trees as a middle step. Choose settings on earlier years and use the last 12 months
   once, as the final test.
-- [ ] **2. Most reliable news source.** Find which source to focus trades on. Measure three things
+- [ ] **2. Most reliable news source.** *Paused on 2026-12-29 until item 5 is settled.* Find which source to focus trades on. Measure three things
   separately: whether it arrives, whether it is accurate and early, and whether it improves
   predictions on unseen months.
 - [ ] **3. Ten years of news** from the sources chosen in item 2. The SEC part is done:
@@ -27,8 +27,9 @@ they are done, and add new ideas here.
 - [ ] **5. Predict direction from news and its context.** Speed gains little until we can tell which
   way a stock will move. Test whether Claude calls the reaction by the next market open better when it
   also sees investor expectations, market trends and world events (wars, politics, central banks). Use
-  only news from after the model's training data ends: since September 2025 for Opus 4.6. Add one kind
-  of context at a time. Read [research/DIRECTION.md](research/DIRECTION.md) first.
+  only news from after the model's training data ends: since September 2025 for Opus 4.6. Test the
+  kinds of context together as well as apart. Follow the revised plan in
+  [research/DIRECTION.md](research/DIRECTION.md): the free no-AI test comes before more Claude calls.
 
 ## Commands
 

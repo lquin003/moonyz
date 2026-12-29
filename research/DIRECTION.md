@@ -45,18 +45,78 @@ Complete: Claude answered all 766 development filings. The final test has not be
 - An earlier version of this section covered 620 filings and gave Claude 55.9%. The 146 added later are
   mostly from the newer months.
 
+## Revised plan (2026-12-29)
+
+Written after the article-only result and before any test with context. Where an older section
+differs, this one counts.
+
+1. **The main score is the part we could trade:** the move from the first after-hours price to the next
+   open. The move from the last close to the next open becomes the second score. The user is willing to
+   adapt the bot to trade after hours if this works.
+2. **A higher bar, on the main score.** A reader passes only if all of these hold:
+   - at least 55% accuracy, with the whole margin above 50%, a coin flip
+   - more accurate than the no-AI model and than Claude with the article only, on the same filings, with
+     a margin that excludes zero
+   - an average catch above zero after costs
+3. **Test the contexts together, not only one by one.** Company context and world events may each show
+   nothing alone and still matter in combination: a rate decision may hurt only companies with much debt.
+   So no kind of context has to prove itself before the next is tried. Compare, on the same filings:
+   - the article only
+   - the article and the company
+   - the article, the market and the world
+   - the article and everything
+4. **The free test comes first.** Run those four versions with the no-AI model. It learns the whole
+   reaction from the 8,436 older filings, because hourly prices go back only two years, and is scored on
+   both moves. A plain regression only adds effects up, so it also needs terms that combine company and
+   world context. Use a few, chosen before the run.
+5. **Then Claude,** with everything first, because that is the real test of the idea. The versions in
+   between show where a gain comes from, and are only worth their tokens if there is one. No gain in step 4 does
+   not cancel this step. Show the user the result and an estimate of the tokens, and ask before the run.
+6. **Large companies first.** They decide the main score. Small companies follow, see below.
+7. **The final test is for one chosen setup,** and only if it passes the bar in point 2.
+
+### When to drop the idea
+
+The user will drop it once it has been tested sufficiently. **It has not been until Claude has been
+tested with everything together.** A weak result from the no-AI model, or from one kind of context, is
+never enough. After that test, on large companies:
+
+- **Drop it** if the whole margin lies below 55% on the main score. An edge big enough to matter is
+  then unlikely.
+- **Not settled** if the margin includes 55% but the bar is not passed. Wait for newer filings or improve
+  the context, with the user's agreement. Do not call this a failure or a success.
+- **Go on** to the final test if the bar is passed. If the final test fails, drop it.
+
+### Next: small biotechs and failed trials
+
+The user's idea, to be planned after large companies. When a trial fails at a company with only one or two
+drugs, the direction is fairly clear, so the question is different: how much of the fall is left at the first price
+we could trade? It needs its own test, with the number of drugs in the pipeline as it was known at the time,
+and the cost and availability of borrowed shares. The bot cannot short with real money today. The 81%
+below describes the average small-company filing, not these events, whose moves are much larger.
+
+### Why 55%, and why large companies matter most
+
+With the costs assumed below, a trade there and back costs about 0.2% for a large company and 1% for a small one.
+A perfect reader could catch about 2.1% and 1.6%. If right and wrong calls move equally far, breaking even
+takes about 55% accuracy for large companies and about 81% for small ones. So report the two apart: small
+companies are unlikely to pay after hours, even with a good reader. After-hours costs have not been
+measured and are probably higher, which would raise both numbers.
+
 ## What to predict
 
 The move from the last close before the news to the next open, minus the market's move. Only filings
 from outside market hours count: 1,353 of the 1,427 since September 2025, when the training data of
 Opus 4.6 ends. On older news Claude may remember the outcome.
 
-**A second score, for the part we could trade:** the move from the first after-hours price to the next
+**The main score since the revised plan, for the part we could trade:** the move from the first after-hours price to the next
 open. That first price came 45 minutes after the news for large companies and 52 for small ones
 (medians). By then about half of the reaction was over for large companies, and two thirds for small
 ones. A perfect reader could still have caught about 2.1% and 1.6%, before costs.
 
-## What Claude sees, one layer at a time
+## What Claude can see
+
+These are the kinds of context. The revised plan tests them together as well as apart.
 
 1. **The article only**, but asked about the reaction. This is the score to beat.
 2. **The company:** its earlier 8-Ks and guidance, and how the stock moved before the news.
@@ -76,8 +136,8 @@ more was expected. Dated history of it is usually paid, so find a source before 
 - Develop on September 2025 to June 2026 (902 filings). Use July to December 2026 (451) once.
 - Routine and unreadable filings are left out, which leaves 766 to develop on and 413 for the test.
 - Some results from this period have already been seen, so confirm on news from after 2026-12-28.
-- An improvement counts if it is at least 5 points of accuracy and its margin excludes zero. This was
-  set before the first run.
+- For the article-only test, an improvement counted if it was at least 5 points of accuracy and its margin
+  excluded zero. This was set before the first run. The bar in the revised plan replaces it.
 
 ## What so short a period can show
 
@@ -92,6 +152,10 @@ The reaction is over by the open, and the bot trades only in market hours. A goo
 reading skill, not profit. Earning from it needs trading outside market hours, where costs are usually
 higher and over half of the reaction was over within about 50 minutes, or a move that continues after
 the open, which has not been found so far.
+
+The user agreed on 2026-12-29 to adapt the bot for after-hours trading if the bar is passed. Nothing in the
+bot changes before that. It would need measured after-hours spreads, limit orders, a plan for losses while
+stop orders do not work, and paper trading first.
 
 ## Assumed account: $50,000
 
