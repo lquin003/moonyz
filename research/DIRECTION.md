@@ -23,22 +23,27 @@ From `moonyz-research delay`, on two years of 8-Ks. Moves are compared with the 
 
 ## First result: the article only (2026-12-29)
 
-Not complete: Claude answered 620 of the 766 development filings, and the last 16 calls failed. The
-missing ones are mostly from the newer months. `moonyz-research direction` asks only for those. The
-final test has not been used.
+Complete: Claude answered all 766 development filings. The final test has not been used.
 
 | Reader | Accuracy | Small companies | Caught per call, before costs | Accuracy after the first after-hours price |
 |---|---|---|---|---|
-| Claude Opus 4.6 | 55.9% ± 3.7 | 63.4% ± 6.9 | 0.98% ± 0.40 | 48.4% ± 3.2 |
-| No-AI model, trained on 8,436 older filings | 55.0% ± 3.1 | 52.3% ± 6.9 | 0.54% ± 0.46 | 49.1% ± 4.7 |
-| Always the more common direction | 49.4% ± 3.8 | 55.1% ± 9.0 | 0.14% ± 0.36 | 42.3% ± 3.6 |
+| Claude Opus 4.6 | 54.2% ± 3.5 | 58.7% ± 7.9 | 0.81% ± 0.36 | 48.7% ± 2.8 |
+| No-AI model, trained on 8,436 older filings | 54.0% ± 3.1 | 51.5% ± 6.2 | 0.56% ± 0.40 | 50.1% ± 4.4 |
+| Always the more common direction | 47.7% ± 3.7 | 50.6% ± 8.1 | 0.08% ± 0.31 | 42.7% ± 3.6 |
 
-- Claude beats always guessing one direction by 6.5 points (± 4.9), which passes the bar set below. It
-  does not beat the no-AI model: 0.9 points (± 4.6).
+- Claude beats always guessing one direction by 6.6 points (± 4.6), which passes the bar set below. It
+  does not beat the no-AI model: 0.2 points (± 4.4).
+- **That bar was easier than it looks.** The more common direction in the older filings was up, but only
+  47.7% of these filings went up, so the guess did worse than a coin flip. Against 50%, Claude is ahead
+  by 4.2 points (± 3.5), which is less than the 5 points asked for.
 - **Neither can call the part we could trade.** After the first after-hours price, both are no better
   than a coin flip.
 - Claude looks best on small companies, but that is one of several groups looked at, so it needs
-  confirming. It scored about the same on older and newer filings, so there is no sign of memory.
+  confirming. The lead shrank from 63.4% to 58.7% once the missing filings were in.
+- Claude scored 56.6% (± 5.1) on the older half and 51.9% (± 4.6) on the newer half. The margins overlap,
+  so this may be chance, but it no longer rules out that Claude remembers some older outcomes.
+- An earlier version of this section covered 620 filings and gave Claude 55.9%. The 146 added later are
+  mostly from the newer months.
 
 ## What to predict
 
