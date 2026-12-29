@@ -78,12 +78,12 @@ def build_prompt(articles: list[Article], settings: Analyst) -> str:
 
 
 def ask_claude(prompt: str, settings: Analyst, env: dict[str, str],
-               system: str = SYSTEM) -> Reply:
+               system: str = SYSTEM, schema: dict = SCHEMA) -> Reply:
     """One `claude -p` call with every tool and MCP server switched off."""
     command = [
         "claude", "-p", "--model", settings.model, "--tools", "", "--strict-mcp-config",
         "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "", "--disable-slash-commands",
-        "--no-session-persistence", "--system-prompt", system, "--json-schema", json.dumps(SCHEMA),
+        "--no-session-persistence", "--system-prompt", system, "--json-schema", json.dumps(schema),
         "--output-format", "stream-json", "--verbose"]
 
     # Start from a clean environment, then add only the credential the settings ask for.

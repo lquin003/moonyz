@@ -10,7 +10,7 @@ from moonyz.prices import Prices, all_prices
 from moonyz.review import own_signals, write_dashboard
 from moonyz.rubric import load_rubric
 
-from . import archive, history, lab
+from . import archive, direction_lab, history, lab
 from . import delay as delays
 
 
@@ -72,11 +72,24 @@ def delay(folder: Path, teacher: str) -> int:
     return 1 if missing else 0
 
 
+def direction(folder: Path, calls: int | None) -> int:
+    """Have Claude predict the reaction to past filings, unless `calls` is 0, and grade it."""
+    _, develop = direction_lab.periods(folder)
+    problems = [] if calls == 0 else direction_lab.ask_all(
+        direction_lab.answers_path(folder), [one.article for one in develop], load_config(),
+        load_env(), calls)
+    bars, missing = all_prices(utcnow())
+    print(direction_lab.grade(folder, bars, archive.outside_prices(bars)))
+    print("\n".join([*problems, *missing]))
+    return 1 if problems or missing else 0
+
+
 COMMANDS = {
     "review": "compare the bot's signals with the replays and models, on a separate dashboard",
     "backtest": "have Claude read past news once, then do a review (uses Claude)",
     "learn": "train and test the no-AI model on a saved replay, then do a review",
     "delay": "show how much of a move is left when a trade starts later",
+    "direction": "test who can predict the reaction to a filing (uses Claude)",
     "download": "save years of SEC filings and daily prices for training (takes hours)"}
 
 
@@ -90,6 +103,8 @@ def read_arguments() -> argparse.Namespace:
     options["backtest"].add_argument(
         "--model", help="read with this model instead of the bot's own; one trained before the "
                         "period starts")
+    options["direction"].add_argument("--calls", type=int, help="make at most this many Claude "
+                                      "calls; 0 only grades the saved answers")
     options["download"].add_argument("--years", type=int, default=10, help="how far back to go")
     for name in ("learn", "delay"):
         options[name].add_argument("--teacher", default="claude-opus-4-6",
@@ -105,6 +120,7 @@ def main() -> int:
         "backtest": lambda: backtest(folder, ledger, arguments.days, arguments.model),
         "learn": lambda: learn(folder, ledger, arguments.teacher),
         "delay": lambda: delay(folder, arguments.teacher),
+        "direction": lambda: direction(folder, arguments.calls),
         "download": lambda: download(folder, arguments.years)}
 
     # Expected problems are shown in one line, without a traceback.

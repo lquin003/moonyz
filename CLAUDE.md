@@ -50,6 +50,7 @@ These touch real services or the user's private data, so run them only when aske
 - `moonyz login`, `start`, `kill`, `stop`, `resume`, `reset-halt`
 - `moonyz-research backtest`: fetches SEC filings and makes several Claude calls
 - `moonyz-research download`: fetches thousands of SEC filings, for hours. Never run two at once
+- `moonyz-research direction`: makes up to 80 Claude calls; none with `--calls 0`
 - `moonyz-research learn`, `review` and `delay`: fetch prices from Yahoo; no Claude, no orders
 
 Put `uv run --project research` in front of `moonyz-research`, and `uv run` in front of `moonyz`.
