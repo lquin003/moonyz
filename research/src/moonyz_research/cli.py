@@ -8,8 +8,10 @@ from moonyz.ledger import Ledger
 from moonyz.market import utcnow
 from moonyz.prices import Prices, all_prices
 from moonyz.review import own_signals, write_dashboard
+from moonyz.rubric import load_rubric
 
 from . import archive, history, lab
+from . import delay as delays
 
 
 def learn(folder: Path, ledger: Ledger, teacher: str) -> int:
@@ -61,10 +63,20 @@ def download(folder: Path, years: int) -> int:
     return 1 if problems else 0
 
 
+def delay(folder: Path, teacher: str) -> int:
+    """Show how much of a move is left for each reader when the trade starts later."""
+    bars, missing = all_prices(utcnow())
+    sections, early = lab.delay_report(folder, teacher, bars, archive.outside_prices(bars),
+                                       load_rubric(), load_config())
+    print("\n".join([delays.describe(sections), "", delays.describe_early(early), *missing]))
+    return 1 if missing else 0
+
+
 COMMANDS = {
     "review": "compare the bot's signals with the replays and models, on a separate dashboard",
     "backtest": "have Claude read past news once, then do a review (uses Claude)",
     "learn": "train and test the no-AI model on a saved replay, then do a review",
+    "delay": "show how much of a move is left when a trade starts later",
     "download": "save years of SEC filings and daily prices for training (takes hours)"}
 
 
@@ -79,8 +91,9 @@ def read_arguments() -> argparse.Namespace:
         "--model", help="read with this model instead of the bot's own; one trained before the "
                         "period starts")
     options["download"].add_argument("--years", type=int, default=10, help="how far back to go")
-    options["learn"].add_argument("--teacher", default="claude-opus-4-6",
-                                  help="whose saved replay to learn from")
+    for name in ("learn", "delay"):
+        options[name].add_argument("--teacher", default="claude-opus-4-6",
+                                   help="whose saved replay to learn from")
     return parser.parse_args()
 
 
@@ -91,6 +104,7 @@ def main() -> int:
         "review": lambda: review(folder, ledger, []),
         "backtest": lambda: backtest(folder, ledger, arguments.days, arguments.model),
         "learn": lambda: learn(folder, ledger, arguments.teacher),
+        "delay": lambda: delay(folder, arguments.teacher),
         "download": lambda: download(folder, arguments.years)}
 
     # Expected problems are shown in one line, without a traceback.

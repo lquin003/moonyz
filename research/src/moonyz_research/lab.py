@@ -4,17 +4,23 @@ from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 
+from moonyz.config import Config
 from moonyz.ledger import Ledger
 from moonyz.models import Signal
 from moonyz.prices import MARKET
-from moonyz.rubric import Bar, Seen
+from moonyz.rubric import Bar, Rubric, Seen
+from moonyz.universe import universe
 
+from . import delay
+from .archive import saved_filings
 from .history import (
     _load,
     _save,
     ledger_articles,
+    next_run,
     past_articles,
     past_signals,
+    replays,
     research_folder,
 )
 from .textmodel import (
@@ -142,3 +148,90 @@ def describe(report: dict) -> str:
                   *_weight_lines("up", result["reader"]["up"]),
                   *_weight_lines("down", result["reader"]["down"])]
     return "\n".join(lines)
+
+
+def _call(signal: Signal, published: datetime, seen: datetime,
+          bars: dict[str, list[Bar]]) -> delay.Call | None:
+    """A reader's opinion with the hour it could first be traded, or None if it never could."""
+    listing, series = universe().get(signal.symbol), bars.get(signal.symbol, [])
+    entry = next((bar.start for bar in series if bar.start >= seen), None)
+    if signal.direction == "neutral" or not entry or listing.tier not in ("large", "small"):
+        return None
+    return delay.Call(signal.symbol, listing.tier, signal.direction, published, entry)
+
+
+def _claude_readers(folder: Path, bars: dict[str, list[Bar]]) -> dict[str, list[delay.Call]]:
+    """The saved calls of every Claude model that has replayed past news."""
+    readers = {}
+    for model in replays(folder):
+        calls = [_call(signal, article.published, seen, bars)
+                 for signal, article, seen in past_signals(folder, model)[0]]
+        readers[f"Claude ({model})"] = [call for call in calls if call]
+    return readers
+
+
+def _case_call(case: Case, direction: str) -> delay.Call:
+    tier = "small" if "small company" in case.answers else "large"
+    return delay.Call(case.symbol, tier, direction, case.article.published, case.entry)
+
+
+def _tested_calls(kind: str, history: list[Case], said: dict) -> list[delay.Call]:
+    """The calls of a no-AI model, each month by a version trained only on earlier months."""
+    return [_case_call(case, signal.direction)
+            for case, signal, _ in walk_forward(kind, history, said) if signal]
+
+
+def _jump_calls(history: list[Case]) -> list[delay.Call]:
+    """No reader at all: follow every big reaction, whichever way it went."""
+    jumps = [(case, case.answers.get("price jump on the news", 0.0)) for case in history]
+    return [_case_call(case, "up" if jump > 0 else "down") for case, jump in jumps
+            if abs(jump) >= delay.BIG_JUMP]
+
+
+def delay_report(folder: Path, teacher: str, bars: dict[str, list[Bar]],
+                 outside: dict[str, list[Bar]], rubric: Rubric, config: Config
+                 ) -> tuple[list[dict], list[dict]]:
+    """How much of the move each reader would still catch after waiting longer."""
+    # Every saved filing with hourly prices, for the readers that do not need Claude.
+    first = min(bar.start for bar in bars[MARKET])
+    filings = [(filing, next_run(filing.published)) for filing in saved_filings(folder)
+               if filing.published >= first]
+    history = cases(filings, bars, bars[MARKET])
+    replayed = cases(past_articles(folder, teacher), bars, bars[MARKET])
+
+    # Claude never sees prices, so its calls can be followed from before the news. The others use
+    # the price up to our entry, and would get credit for a jump they had already seen.
+    late = tuple(delay.WAITS)
+    readers = {name: (calls, delay.STARTS) for name, calls in _claude_readers(folder, bars).items()}
+    readers |= {
+        KINDS["opus"]: (_tested_calls("opus", replayed, _claude_calls(folder, teacher)), late),
+        KINDS["market"]: (_tested_calls("market", history, {}), late),
+        "No reader, follow big jumps": (_jump_calls(history), late),
+        "No reader, always buy": ([_case_call(case, "up") for case in history], delay.STARTS)}
+
+    # Follow every call through the prices.
+    market = {bar.start: bar for bar in bars[MARKET]}
+    borrow = config.paper.borrow_fee_annual_pct
+
+    def paths(calls: list[delay.Call]) -> list[delay.Path]:
+        followed = [delay.path(call, bars[call.symbol], market, rubric, borrow) for call in calls]
+        return [path for path in followed if path]
+    sections = delay.report({name: (paths(calls), starts)
+                             for name, (calls, starts) in readers.items()})
+
+    # Only readers that did not use the price can be followed from soon after the news.
+    market_outside = {bar.start: bar for bar in outside.get(MARKET, [])}
+
+    def early(calls: list[delay.Call]) -> list[delay.Early]:
+        moves = [delay.early(call, bars[call.symbol], outside.get(call.symbol, []), market,
+                             market_outside) for call in calls]
+        return [move for move in moves if move]
+    early_sections = delay.early_report({name: early(calls) for name, (calls, starts)
+                                         in readers.items() if starts == delay.STARTS})
+
+    # Keep the numbers.
+    saved = [section | {"rows": [asdict(row) for row in section["rows"]]} for section in sections]
+    saved_early = [section | {name: asdict(section[name]) for name in ("share_done", "gain")}
+                   for section in early_sections]
+    _save(research_folder(folder) / "delay.json", {"sections": saved, "early": saved_early})
+    return sections, early_sections

@@ -21,9 +21,14 @@ they are done, and add new ideas here.
   `moonyz-research download` saved all 12,297 8-Ks of the companies in `universe.csv`, and running
   it again fetches only new ones. Download one at a time, because the SEC refuses requests that come
   too fast. Hourly prices go back only two years, so use daily ones.
-- [ ] **4. Existing projects.** Search GitHub for repos with trained models that predict stocks or
-  place trades from news. Check their license, how they avoid testing on data they learned from, and
-  whether they report results after costs. Read their code before running any of it.
+- [x] **4. Existing projects.** Done on 2026-12-28: nothing worth copying as a trading model, but
+  useful testing methods. Read [research/EXISTING_PROJECTS.md](research/EXISTING_PROJECTS.md) before
+  starting item 1.
+- [ ] **5. Predict direction from news and its context.** Speed gains little until we can tell which
+  way a stock will move. Test whether Claude calls the reaction by the next market open better when it
+  also sees investor expectations, market trends and world events (wars, politics, central banks). Use
+  only news from after the model's training data ends: since September 2025 for Opus 4.6. Add one kind
+  of context at a time. Read [research/DIRECTION.md](research/DIRECTION.md) first.
 
 ## Commands
 
@@ -45,7 +50,7 @@ These touch real services or the user's private data, so run them only when aske
 - `moonyz login`, `start`, `kill`, `stop`, `resume`, `reset-halt`
 - `moonyz-research backtest`: fetches SEC filings and makes several Claude calls
 - `moonyz-research download`: fetches thousands of SEC filings, for hours. Never run two at once
-- `moonyz-research learn` and `review`: fetch prices from Yahoo; no Claude, no orders
+- `moonyz-research learn`, `review` and `delay`: fetch prices from Yahoo; no Claude, no orders
 
 Put `uv run --project research` in front of `moonyz-research`, and `uv run` in front of `moonyz`.
 

@@ -14,6 +14,7 @@ Run these from the main folder. The first run sets up the environment.
 | `uv run --project research moonyz-research backtest` | Have Claude read the last 30 days of news, then do a review. Uses Claude; `--days` and `--model` change the period and the reader |
 | `uv run --project research moonyz-research learn` | Train and test the model without AI on a saved replay, then do a review |
 | `uv run --project research moonyz-research review` | Compare the bot's own signals with every replay and model |
+| `uv run --project research moonyz-research delay` | Show how much of a move is left for each reader when a trade starts later. No Claude; about a minute |
 | `uv run --project research moonyz-research download` | Save 10 years of SEC filings and daily prices. Takes hours; can be stopped and continued |
 
 Results go to `~/.local/state/moonyz/research/`, including a `dashboard.html` of their own. The bot's
@@ -26,6 +27,7 @@ page, from `moonyz review`, shows only its own signals.
 | `history.py` | Past news, and Claude's saved answers about it |
 | `textmodel.py` | The reader without AI: its questions, settings and logistic regression |
 | `lab.py` | Trains that reader, tests it month by month and saves the weights |
+| `delay.py` | How much of a move is left after waiting, and how fast prices react outside market hours |
 | `archive.py` | Slow download of years of filings and daily prices |
 
 ## The replay

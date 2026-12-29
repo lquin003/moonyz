@@ -6,13 +6,15 @@ a stopped download continues where it left off.
 import json
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from moonyz.market import NY
+from moonyz.market import NY, is_open
 from moonyz.models import Article
 from moonyz.prices import CHART, MARKET
+from moonyz.rubric import Bar
 from moonyz.sources import edgar
 from moonyz.sources.base import fetch
 from moonyz.sources.edgar import ENCODED
@@ -144,6 +146,29 @@ def download_prices(folder: Path, now: datetime, say: Callable[[str], None] = pr
     temporary.replace(path)
     say(f"Daily prices for {len(prices)} tickers, {sum(map(len, prices.values())):,} rows")
     return problems
+
+
+def parse_outside(data: bytes) -> list[Bar]:
+    """Hourly prices from before the market opens and after it closes. Few trades are behind them."""
+    result = json.loads(data)["chart"]["result"][0]
+    quote = result["indicators"]["quote"][0]
+    prices = zip(result["timestamp"], quote["open"], quote["close"], strict=True)
+    bars = [Bar(start := datetime.fromtimestamp(stamp, UTC), start + timedelta(hours=1), opened,
+                closed) for stamp, opened, closed in prices if opened and closed]
+    return [bar for bar in bars if not is_open(bar.start)]
+
+
+def outside_prices(symbols: Iterable[str]) -> dict[str, list[Bar]]:
+    """Two years of hourly prices from outside market hours, for each ticker that has them."""
+    def one(symbol: str) -> list[Bar]:
+        try:
+            return parse_outside(fetch(CHART + symbol, agent="Mozilla/5.0", params={
+                "range": "2y", "interval": "1h", "includePrePost": "true"}))
+        except Exception:
+            return []
+    symbols = sorted(symbols)
+    with ThreadPoolExecutor(4) as pool:
+        return dict(zip(symbols, pool.map(one, symbols), strict=True))
 
 
 def download(folder: Path, env: dict[str, str], now: datetime, years: int) -> list[str]:
