@@ -6,11 +6,14 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 
+from moonyz.config import REPO
+
 from .history import _load, research_folder
 from .textmodel import SHRINK
 
 NO_AI, CLAUDE = "No-AI model", "Claude (article only)"
 COLORS = {NO_AI: "#257de0", CLAUDE: "#f47230"}  # a pair that colorblind readers can tell apart
+CHARTS = REPO / "research" / "visualizations"
 INK, QUIET, GRID = "#191919", "#666666", "#e4e4e4"
 TARGET = 55  # percent; the bar set in DIRECTION.md
 
@@ -112,8 +115,8 @@ def _figure(weights: dict, tables: list[tuple[dict, str]], measure: str, heading
     return whole
 
 
-def draw(folder: Path) -> list[Path]:
-    """Save the three charts to the private folder, and return where they are."""
+def draw(folder: Path, target: Path = CHARTS) -> list[Path]:
+    """Save the three charts as PNG files, and return where they are."""
     saved = _load(research_folder(folder) / "direction-context.json")
     if not saved:
         raise RuntimeError("no saved results: run moonyz-research context")
@@ -140,9 +143,8 @@ def draw(folder: Path) -> list[Path]:
         f"{margin} Solid line: no difference from the no-AI model that sees only the article. "
         "Whole reaction. Claude has not read the older filings.", "Points of accuracy", 0, 1, (-13, 6))
 
-    # PNG files next to the results.
-    target = research_folder(folder) / "charts"
-    target.mkdir(mode=0o700, exist_ok=True)
+    # In the repo, but listed in .gitignore, so they are never committed.
+    target.mkdir(exist_ok=True)
     paths = [target / f"{name}.png" for name in ("accuracy", "after-costs", "gain-from-context")]
     for path, figure in zip(paths, (accuracy, profit, gain), strict=True):
         figure.savefig(path, dpi=150, facecolor="white")

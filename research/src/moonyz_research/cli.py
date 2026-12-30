@@ -1,6 +1,7 @@
 """The research commands. They never trade, and write only to `research/` in the private folder."""
 import argparse
 import sys
+from datetime import timedelta
 from pathlib import Path
 
 from moonyz.config import load_config, load_env, state_dir
@@ -10,7 +11,7 @@ from moonyz.prices import Prices, all_prices
 from moonyz.review import own_signals, write_dashboard
 from moonyz.rubric import load_rubric
 
-from . import archive, context_lab, direction_lab, history, lab, world
+from . import archive, claude_context, context_lab, direction_lab, history, lab, mood, world
 from . import delay as delays
 
 
@@ -91,6 +92,35 @@ def context(folder: Path) -> int:
     return 1 if missing else 0
 
 
+def everything(folder: Path, calls: int, tier: str) -> int:
+    """Claude with full context. Shows only what it would cost, unless `calls` is above 0."""
+    past, develop = direction_lab.periods(folder)
+    known = claude_context.load(folder, [*past, *develop])
+    bars, missing = all_prices(utcnow())
+    outside = archive.outside_prices(bars)
+    chosen = [direction_lab.with_rest(one, bars, outside) for one in develop if one.tier == tier]
+    config = load_config()
+    if not calls:
+        usage = claude_context.estimate_usage(chosen, known, config.analyst)
+        print(f"{usage.filings} filings of {tier} companies in {usage.calls} calls: about "
+              f"{usage.tokens_in:,} tokens in and {usage.tokens_out:,} out. Nothing was asked.")
+        return 0
+    problems = claude_context.ask_all(folder, chosen, known, config, load_env(), calls)
+    print("\n".join([claude_context.grade(folder, chosen), *problems, *missing]))
+    return 1 if problems or missing else 0
+
+
+def download_mood(folder: Path) -> int:
+    """Short interest and news sentiment, then world events, then company news, the slowest."""
+    now = utcnow()
+    mood.download_measures(folder)
+    mood.download_events(folder, direction_lab.TRAINED_BEFORE[direction_lab.READER]
+                         - timedelta(days=7), direction_lab.FINAL - timedelta(days=1))
+    problems = mood.download_company_news(folder, now)
+    print("\n".join(problems))
+    return 1 if problems else 0
+
+
 def draw_charts(folder: Path) -> int:
     from . import charts  # seaborn takes seconds to load, and no other command needs it
     print("\n".join(map(str, charts.draw(folder))))
@@ -110,6 +140,8 @@ COMMANDS = {
     "delay": "show how much of a move is left when a trade starts later",
     "direction": "test who can predict the reaction to a filing (uses Claude)",
     "context": "test whether context helps the no-AI model predict that reaction (no Claude)",
+    "everything": "estimate the cost of Claude with full context; --calls N runs it (uses Claude)",
+    "mood": "save news tone, short interest and world events, which `everything` needs (slow)",
     "charts": "draw the results of `context`",
     "world": "save daily measures of the market and the world, which `context` needs",
     "download": "save years of SEC filings and daily prices for training (takes hours)"}
@@ -127,6 +159,9 @@ def read_arguments() -> argparse.Namespace:
                         "period starts")
     options["direction"].add_argument("--calls", type=int, help="make at most this many Claude "
                                       "calls; 0 only grades the saved answers")
+    options["everything"].add_argument("--calls", type=int, default=0,
+                                       help="make at most this many Claude calls")
+    options["everything"].add_argument("--tier", choices=("large", "small"), default="large")
     options["download"].add_argument("--years", type=int, default=10, help="how far back to go")
     for name in ("learn", "delay"):
         options[name].add_argument("--teacher", default="claude-opus-4-6",
@@ -144,6 +179,8 @@ def main() -> int:
         "delay": lambda: delay(folder, arguments.teacher),
         "direction": lambda: direction(folder, arguments.calls),
         "context": lambda: context(folder),
+        "everything": lambda: everything(folder, arguments.calls, arguments.tier),
+        "mood": lambda: download_mood(folder),
         "charts": lambda: draw_charts(folder),
         "world": lambda: download_world(folder),
         "download": lambda: download(folder, arguments.years)}

@@ -104,6 +104,24 @@ differs, this one counts.
 6. **Large companies first.** They decide the main score. Small companies follow, see below.
 7. **The final test is for one chosen setup,** and only if it passes the bar in point 2.
 
+### How Claude is tested with everything (built, not run)
+
+`moonyz-research everything` only estimates the cost. `--calls N` runs it. See `claude_context.py`.
+
+- Claude sees the article, the company (moves, four earlier filings and their reactions, short interest,
+  news tone), the market, rates and oil, the newspaper indexes, and the world events of three days.
+- It also sees the first price after the news, and is asked only for the move from there to the next open.
+- Only filings with the same last close are read together. Otherwise the market context of a later
+  filing could give away how an earlier one turned out. This takes more calls.
+- What analysts expected is not included. Neither are Federal Reserve statements, except through rates.
+- Sentiment comes from news tone, not from asking investors: GDELT for each company, and the
+  San Francisco Fed's index for the economy.
+
+**The first after-hours price is a clue, not a gain:** it has moved before anyone can trade. For large companies it was
+1.6% from the last close, and another 1.6% was left until the open, in either direction. Trading in the
+direction of the first move earned -0.05% (± 0.26) from December 2024 to August 2025 and -0.09% (± 0.23)
+after that, before costs.
+
 ### When to drop the idea
 
 The user will drop it once it has been tested sufficiently. **It has not been until Claude has been

@@ -31,6 +31,8 @@ class Reaction:
     tier: str
     move: float
     rest: float | None = None  # the part after the first after-hours price, if there was one
+    soon: float | None = None  # the part up to that price, which is known before a trade
+    minutes: float | None = None  # from the news to that price
 
     @property
     def week(self) -> tuple[int, int]:

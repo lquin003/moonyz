@@ -150,4 +150,4 @@ def test_charts_are_drawn_from_saved_results(tmp_path):
                                     "Claude, article (opus-4-6)": row}}
     context_lab._save(context_lab.research_folder(tmp_path) / "direction-context.json",
                       {"tables": [table] * 5, "weights": {"article": {"asks: a": [1.0, 0.5]}}})
-    assert all(path.stat().st_size > 1000 for path in charts.draw(tmp_path))
+    assert all(path.stat().st_size > 1000 for path in charts.draw(tmp_path, tmp_path / "charts"))

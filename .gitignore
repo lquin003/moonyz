@@ -19,3 +19,6 @@ run.lock
 reports/
 LIVE_UNLOCKED
 STOP
+
+# Charts made by `moonyz-research charts`
+research/visualizations/

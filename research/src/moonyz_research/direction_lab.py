@@ -8,7 +8,7 @@ from pathlib import Path
 
 from moonyz.analyst import AnalystError, Ask, Reply, ask_claude, build_prompt
 from moonyz.condense import garbled, routine
-from moonyz.config import Config
+from moonyz.config import Analyst, Config
 from moonyz.market import NY
 from moonyz.models import Article
 from moonyz.prices import MARKET
@@ -20,6 +20,8 @@ from .history import MAX_FAILURES, TRAINED_BEFORE, _load, _save, batches, resear
 from .textmodel import VERSION as WORDS_VERSION
 from .textmodel import Weights, fit, read
 
+Group = Callable[[list[Article], int], list[list[Article]]]
+Build = Callable[[list[Article], Analyst], str]
 READER = "claude-opus-4-6"
 FINAL = date(2026, 7, 1)  # from here on, filings are for the final test, which is used once
 SMALLEST = 5.0            # points of accuracy that count as an improvement, set before any result
@@ -84,31 +86,36 @@ def _answers(reply: Reply, articles: list[Article]) -> dict[str, dict]:
 
 def ask_all(path: Path, articles: list[Article], config: Config, env: dict[str, str],
             limit: int | None = None, ask: Ask | None = None,
-            say: Callable[[str], None] = print) -> list[str]:
-    """Have Claude read what it has not read yet. Answers are kept, so a stopped run continues."""
+            say: Callable[[str], None] = print, group: Group = batches,
+            build: Build = build_prompt) -> list[str]:
+    """Have Claude read what it has not read yet. Answers are kept, so a stopped run continues.
+
+    group  which articles go into one call
+    build  what Claude is shown about them
+    """
     settings = config.analyst.model_copy(update={"model": READER})
     ask = ask or partial(ask_claude, system=SYSTEM, schema=SCHEMA)
     saved, problems, failures = _load(path), [], 0
     unread = [article for article in articles
               if saved.get(article.id, {}).get("version") != VERSION]
-    groups = batches(unread, settings.max_articles)[:limit]
+    groups = group(unread, settings.max_articles)[:limit]
     say(f"{len(unread)} filings not yet read, {len(groups)} Claude calls now")
 
-    def one(group: list[Article]) -> Reply:
+    def one(together: list[Article]) -> Reply:
         if failures >= MAX_FAILURES:
             return Reply(error="not asked, after repeated failures")
         try:
-            return ask(build_prompt(group, settings), settings, env)
+            return ask(build(together, settings), settings, env)
         except AnalystError as error:
             return Reply(error=str(error))
 
     # Several calls at a time. Each answer is saved as it comes in.
     with ThreadPoolExecutor(AT_ONCE) as pool:
-        for number, (group, reply) in enumerate(zip(groups, pool.map(one, groups), strict=True), 1):
-            answers = _answers(reply, group)
+        for number, (together, reply) in enumerate(zip(groups, pool.map(one, groups), strict=True), 1):
+            answers = _answers(reply, together)
             failures = 0 if answers else failures + 1
-            if len(answers) < len(group):
-                problems.append(f"Call {number}: {len(answers)} of {len(group)} answered. "
+            if len(answers) < len(together):
+                problems.append(f"Call {number}: {len(answers)} of {len(together)} answered. "
                                 f"{reply.error or ''}")
             saved |= answers
             _save(path, saved)
@@ -145,7 +152,8 @@ def with_rest(reaction: direction.Reaction, bars: dict[str, list[Bar]],
     move = delay.early(call, series, outside.get(reaction.symbol, []),
                        {bar.start: bar for bar in bars[MARKET]},
                        {bar.start: bar for bar in outside.get(MARKET, [])})
-    return replace(reaction, rest=move.by_entry - move.soon) if move else reaction
+    return replace(reaction, rest=move.by_entry - move.soon, soon=move.soon,
+                   minutes=move.minutes) if move else reaction
 
 
 def answers_path(folder: Path) -> Path:
