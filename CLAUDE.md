@@ -29,8 +29,9 @@ they are done, and add new ideas here.
   also sees investor expectations, market trends and world events (wars, politics, central banks). Use
   only news from after the model's training data ends: since September 2025 for Opus 4.6. Test the
   kinds of context together as well as apart. *On 2026-12-29 Claude with everything did not pass the bar,
-  so the free no-AI model comes first.* Follow "Now: improve the free model" in
-  [research/DIRECTION.md](research/DIRECTION.md), and make no more Claude calls for this without asking.
+  so the free no-AI model comes first. Confident calls, straddles and earnings surprises were tested the same
+  day: surprises call the reaction, but nothing tradable was found after the open.* Read "What analysts
+  expected" in [research/DIRECTION.md](research/DIRECTION.md), and make no more Claude calls for this without asking.
 
 ## Commands
 
@@ -55,9 +56,11 @@ These touch real services or the user's private data, so run them only when aske
 - `moonyz-research everything`: estimates and grades saved answers; with `--calls N` it makes N Claude calls
 - `moonyz-research mood`: slow downloads from FINRA, Wikipedia and GDELT; no Claude, no orders
 - `moonyz-research world` and `context`: fetch market data and newspaper indexes; no Claude, no orders
-- `moonyz-research select` and `charts`: read saved results only; no network, Claude or orders
+- `moonyz-research expectations`: reads saved data; with `--download`, slow requests to DoltHub
+- `moonyz-research options`: slow download of past option prices from DoltHub; no Claude, no orders
+- `moonyz-research select`, `confident` and `charts`: read saved results only; no network, Claude or orders
 - `moonyz-research direction`: makes up to 80 Claude calls; none with `--calls 0`
-- `moonyz-research learn`, `review` and `delay`: fetch prices from Yahoo; no Claude, no orders
+- `moonyz-research learn`, `review`, `delay` and `worth`: fetch prices from Yahoo; no Claude, no orders
 
 Put `uv run --project research` in front of `moonyz-research`, and `uv run` in front of `moonyz`.
 
@@ -86,6 +89,9 @@ Put `uv run --project research` in front of `moonyz-research`, and `uv run` in f
 - When unsure, don't trade. Missing or odd data raises `BrokerError`, which ends trading for that
   cycle. The broad `except Exception` blocks exist for this, and ruff's BLE001 is off because of it.
 - The order in `Agent.cycle` matters: exits run before news, so a broken feed can't delay a stop-loss.
+- After hours, only paper trades are opened, and only if the expected return beats the costs
+  (`risk.check_after_hours`). `confidence_worth` comes from `moonyz-research worth`; don't raise it
+  without a measurement. Nothing is closed after hours, and those prices never set a lasting halt.
 - At most one Claude call per cycle.
 - Order IDs come from the signal ID, so a repeated signal does nothing. The ledger records an order
   before it is sent.

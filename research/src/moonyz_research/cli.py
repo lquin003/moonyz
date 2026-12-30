@@ -14,11 +14,15 @@ from moonyz.rubric import load_rubric
 from . import (
     archive,
     claude_context,
+    confident_lab,
     context_lab,
     direction_lab,
+    expectations,
+    expectations_lab,
     history,
     lab,
     mood,
+    options,
     select_lab,
     world,
 )
@@ -108,6 +112,39 @@ def select(folder: Path, tier: str) -> int:
     return 0
 
 
+def confident(folder: Path) -> int:
+    """Test trading only when the no-AI model is sure of the direction, or of the size of a move."""
+    print(confident_lab.test(folder))
+    return 0
+
+
+def expected(folder: Path, fetch: bool) -> int:
+    """Test whether analysts' forecasts help the no-AI model, or save those forecasts first."""
+    if fetch:
+        problems = expectations.download(folder, confident_lab.results_filings(folder))
+        print("\n".join(problems or ["complete"]))
+        return 1 if problems else 0
+    print(expectations_lab.test(folder))
+    return 0
+
+
+def worth(folder: Path, teacher: str) -> int:
+    """How much of Claude's confidence was deserved after hours, for the bot's settings."""
+    bars, missing = all_prices(utcnow())
+    signals, _ = history.past_signals(folder, teacher)
+    print("\n".join([confident_lab.worth(signals, bars, archive.outside_prices(bars)), *missing]))
+    return 1 if missing else 0
+
+
+def download_options(folder: Path) -> int:
+    """Save past option prices around the results of large companies."""
+    wanted = confident_lab.tradable(confident_lab.results_filings(folder))
+    problems = options.download(folder, wanted)
+    print("\n".join([*problems, (f"{len(options.saved_straddles(folder, wanted))} of {len(wanted)} "
+                                 "filings have all their option prices")]))
+    return 1 if problems else 0
+
+
 def everything(folder: Path, calls: int, tier: str) -> int:
     """Claude with full context. Shows only what it would cost, unless `calls` is above 0."""
     past, develop = direction_lab.periods(folder)
@@ -160,6 +197,10 @@ COMMANDS = {
     "direction": "test who can predict the reaction to a filing (uses Claude)",
     "context": "test whether context helps the no-AI model predict that reaction (no Claude)",
     "select": "test whether trading only sure calls or large moves helps the no-AI model",
+    "options": "save past option prices, which `confident` needs (slow; continues if stopped)",
+    "confident": "test trading only on confidence: in the direction, or in the size with options",
+    "expectations": "test whether analysts' forecasts help the no-AI model; --download saves them",
+    "worth": "measure what Claude's confidence is worth after hours (no Claude)",
     "everything": "estimate the cost of Claude with full context; --calls N runs it (uses Claude)",
     "mood": "save news tone, short interest and world events, which `everything` needs (slow)",
     "charts": "draw the results of `context`, `everything` and `select`",
@@ -170,22 +211,24 @@ COMMANDS = {
 def read_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="moonyz-research")
     commands = parser.add_subparsers(dest="command", required=True)
-    options = {name: commands.add_parser(name, help=text) for name, text in COMMANDS.items()}
+    added = {name: commands.add_parser(name, help=text) for name, text in COMMANDS.items()}
 
     # Options that only some commands have.
-    options["backtest"].add_argument("--days", type=int, default=30, help="how far back to look")
-    options["backtest"].add_argument(
+    added["backtest"].add_argument("--days", type=int, default=30, help="how far back to look")
+    added["backtest"].add_argument(
         "--model", help="read with this model instead of the bot's own; one trained before the "
                         "period starts")
-    options["direction"].add_argument("--calls", type=int, help="make at most this many Claude "
+    added["direction"].add_argument("--calls", type=int, help="make at most this many Claude "
                                       "calls; 0 only grades the saved answers")
-    options["everything"].add_argument("--calls", type=int, default=0,
+    added["everything"].add_argument("--calls", type=int, default=0,
                                        help="make at most this many Claude calls")
     for name in ("everything", "select"):
-        options[name].add_argument("--tier", choices=("large", "small"), default="large")
-    options["download"].add_argument("--years", type=int, default=10, help="how far back to go")
-    for name in ("learn", "delay"):
-        options[name].add_argument("--teacher", default="claude-opus-4-6",
+        added[name].add_argument("--tier", choices=("large", "small"), default="large")
+    added["expectations"].add_argument("--download", action="store_true",
+                                       help="save the forecasts first (slow; continues if stopped)")
+    added["download"].add_argument("--years", type=int, default=10, help="how far back to go")
+    for name in ("learn", "delay", "worth"):
+        added[name].add_argument("--teacher", default="claude-opus-4-6",
                                    help="whose saved replay to learn from")
     return parser.parse_args()
 
@@ -201,6 +244,10 @@ def main() -> int:
         "direction": lambda: direction(folder, arguments.calls),
         "context": lambda: context(folder),
         "select": lambda: select(folder, arguments.tier),
+        "options": lambda: download_options(folder),
+        "confident": lambda: confident(folder),
+        "expectations": lambda: expected(folder, arguments.download),
+        "worth": lambda: worth(folder, arguments.teacher),
         "everything": lambda: everything(folder, arguments.calls, arguments.tier),
         "mood": lambda: download_mood(folder),
         "charts": lambda: draw_charts(folder),

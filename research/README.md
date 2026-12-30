@@ -20,6 +20,10 @@ Run these from the main folder. The first run sets up the environment.
 | `uv run --project research moonyz-research context` | Test whether context helps the no-AI model. About a minute, no Claude |
 | `uv run --project research moonyz-research everything` | Estimate the cost of Claude with full context, and grade its saved answers. Uses Claude only with `--calls N` |
 | `uv run --project research moonyz-research select` | Test whether the no-AI model earns more by trading only sure calls or large moves. Older filings only; run `context` first |
+| `uv run --project research moonyz-research options` | Save past option prices around the results of large companies, for `confident`. Under an hour; can be stopped and continued |
+| `uv run --project research moonyz-research confident` | Test trading only when the no-AI model is sure: of the direction, or of the size of the move, with straddles. Run `context` and `options` first |
+| `uv run --project research moonyz-research expectations` | Test whether analysts' forecasts and earnings surprises help the no-AI model. About a minute; run `context`, `options` and `--download` first |
+| `uv run --project research moonyz-research worth` | Measure how much of Claude's confidence was deserved after hours, for `[after_hours]` in the bot's `config.toml`. No Claude; about a minute |
 | `uv run --project research moonyz-research charts` | Draw the results of `context`, `everything` and `select`, with the equation of each model, in `research/visualizations/` (not committed) |
 | `uv run --project research moonyz-research download` | Save 10 years of SEC filings and daily prices. Takes hours; can be stopped and continued |
 
@@ -39,6 +43,10 @@ page, from `moonyz review`, shows only its own signals.
 | `world.py`, `context.py` | Dated market and world data, and the variables made from it |
 | `context_lab.py`, `charts.py` | Train and grade the no-AI model with and without context, and draw the results |
 | `select_lab.py` | Predict the size of a move, and test trading only some filings |
+| `dolthub.py` | Slow downloads from the free databases of DoltHub |
+| `expectations.py`, `expectations_lab.py` | What analysts expected, as dated variables, and the test of them |
+| `options.py` | Download past option prices, and work out what a straddle earned |
+| `confident_lab.py` | Correct the model's confidence, and test trading only sure calls and cheap straddles |
 | `archive.py` | Slow download of years of filings and daily prices |
 
 ## The replay

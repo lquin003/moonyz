@@ -1,8 +1,8 @@
 # Predicting direction from news and its context
 
 Item 5 of the to-do list, written on 2026-12-28. **Where it stands on 2026-12-29:** no reader has shown an
-edge that could be traded. Claude is on hold, and the free no-AI model comes first. See the fourth result and
-"Now: improve the free model".
+edge that could be traded. Claude is on hold, and the free no-AI model comes first. Earnings surprises call the
+reaction, but nothing is left after the next open. See "What analysts expected".
 
 **The question:** does Claude call the direction of a stock's reaction better when it sees the
 situation around the news, and not only the article?
@@ -72,7 +72,7 @@ Accuracy on large companies:
 - The test can find such an effect: a planted signal that works only when company and world agree was
   called right 63% of the time with a product, and 52% without.
 - Each version learned the whole reaction, not the part we could trade, for lack of older hourly prices.
-- What analysts expected is still missing, and is probably the most useful input.
+- What analysts expected was still missing here. It was tested later, see "What analysts expected".
 - By the rules below this does not end the idea. Claude has not been tested with everything together.
 
 ## Third result: short interest, sentiment and peers (2026-12-29)
@@ -131,7 +131,7 @@ untouched for the final test.
 
 1. **Trade only when the model is confident,** and measure whether surer calls do better.
 2. **Predict the size of the move too,** and skip moves too small to cover the costs.
-3. **Add earnings surprise:** results compared with what analysts expected. This needs a data source.
+3. **Add earnings surprise:** results compared with what analysts expected. Done, see "What analysts expected".
 
 **Steps 1 and 2 were tested on 2026-12-29 and did not hold up.** `moonyz-research select` compares eight
 rules on three versions, all fixed before the run. It chooses on 2021 to 2023 and confirms on 2024 to
@@ -154,6 +154,68 @@ August 2025. The development filings were not used.
 
 Hourly prices go back only two years, so steps 1 and 2 are tuned mostly on the whole reaction. That is not
 the part we could trade, and a gain there may not carry over.
+
+### Confident calls and straddles (2026-12-29)
+
+`moonyz-research confident`, large companies, filings before the development period. Rules fixed before the run.
+
+**Confident calls still lose.** The model's confidence is first corrected with earlier years. It deserved
+0% of it in 2021 and 39% in 2024 and 2025.
+
+| Corrected chance, whole reaction, after costs | 2021 to 2023 | 2024 to Aug 2025 |
+|---|---|---|
+| At least 52.5% | +0.24% ± 0.58 (139) | -0.06% ± 0.44 (299) |
+| At least 55% (main bar) | -0.17% ± 1.23 (29) | -0.16% ± 1.07 (58) |
+
+**Straddles lose too.** Bought at the ask before results and sold at the bid after them, in percent of the price paid.
+
+| Straddles | 2021 to 2023 | 2024 to Aug 2025 |
+|---|---|---|
+| Every one | -7.1% ± 2.4 (700) | -7.6% ± 3.6 (402) |
+| Cheapest 50% | -6.6% ± 4.0 (354) | -6.5% ± 4.8 (260) |
+| Cheapest 25% | -6.8% ± 5.7 (177) | -7.8% ± 7.8 (126) |
+| Cheapest 10% | -14.7% ± 8.1 (65) | -11.8% ± 10.6 (55) |
+
+- About a quarter of them gained anything. The spread alone was 7% to 13% of the price.
+- Without the article, predicted and real sizes agree in rank by 0.40, against 0.59 with it.
+- Buying where the model finds options cheap did not help.
+- **A flaw in the rule:** the database lists different expiries on different weekdays, and a longer option costs
+  more. So "cheap" partly means "short". Short and long ones both lost in both periods (-6.6% to -8.4%).
+- 1,335 of 1,614 filings had prices: 61 had none for buying, 181 none on the day of the sale, and 37 no option
+  listed on both days. The median move was 2.5% for those with prices, and 3.6%, 2.3% and 1.7% for the others.
+
+### What analysts expected (2026-12-29)
+
+`moonyz-research expectations`: forecasts as they were on the Sunday before each filing, and the surprise. Variables,
+targets and the pass rule were fixed before the run. Filings with results of large companies: 846 and 486.
+
+| Version | Accuracy 2021 to 2023 | After costs | Accuracy 2024 to Aug 2025 | After costs |
+|---|---|---|---|---|
+| **Main: next open to the tenth day** | | | | |
+| Article | 49.3% ± 3.4 | -0.37% ± 0.33 | 53.5% ± 5.5 | +0.06% ± 0.81 |
+| Expectations only | 50.5% ± 4.4 | -0.21% ± 0.40 | 54.9% ± 4.8 | +0.17% ± 0.76 |
+| Article + expectations | 52.2% ± 3.4 | -0.14% ± 0.37 | 51.2% ± 5.9 | -0.19% ± 0.73 |
+| **Whole reaction: last close to next open** | | | | |
+| Article | 50.8% ± 3.4 | -0.20% ± 0.30 | 51.2% ± 4.3 | -0.15% ± 0.47 |
+| Expectations only | **57.8% ± 3.3** | **+0.51% ± 0.32** | **58.2% ± 4.7** | **+0.86% ± 0.46** |
+| Article + expectations | 55.8% ± 2.8 | +0.45% ± 0.31 | 54.9% ± 4.6 | +0.42% ± 0.46 |
+
+- **No version passes.** After the next open nothing is left that these models can call. The development filings and
+  the final test were not used.
+- **The surprise does call the reaction, on both stretches of time.** It is the first input that does. But the
+  whole reaction starts before the news, so this is not a profit that could have been made.
+- **It is the surprise, not the forecasts.** With only what was known before the news, accuracy on the reaction
+  was 51.7% and 50.2%. This check was added after the first run.
+- The article adds nothing to the surprise. The words may only add noise.
+- After correcting the confidence, 0 to 22 calls reached break-even in each period: too few to judge.
+- Straddles with the forecasts in the size model still lost 6.5% to 18.0% under every rule.
+- 91% of the 2,437 filings hold the reported number. Since 2020, 98.8% have a forecast and 87.7% a surprise. The
+  others stay in, marked as unknown. Ten surprises were compared by hand with the filings, and all were right.
+- 2024 to August 2025 has now been used for several tests.
+
+**By the plan, no more covariates are added for direction after the open.** Open question: how much of the reaction to
+a surprise is left at the first after-hours price? That can be tested on filings with hourly prices, since
+December 2024.
 
 ## Revised plan (2026-12-29)
 
@@ -231,6 +293,11 @@ takes about 55% accuracy for large companies and about 81% for small ones. So re
 companies are unlikely to pay after hours, even with a good reader. After-hours costs have not been
 measured and are probably higher, which would raise both numbers.
 
+**55% is not the right bar for every trade** (added on 2026-12-29). Break-even is 50% plus half the costs divided by
+the average move. Around results since 2020 it is 52.8% for large companies on the whole reaction (3.5% on average) and
+52.2% from the next open to the tenth day (4.5%). For small ones it is 60.6% and 55.0%. This assumes that right and
+wrong calls move equally far, so the result after costs decides, not the accuracy.
+
 ## What to predict
 
 The move from the last close before the news to the next open, minus the market's move. Only filings
@@ -253,7 +320,7 @@ These are the kinds of context. The revised plan tests them together as well as 
    and the Federal Reserve's releases.
 
 What analysts expected is probably the most useful input, because good results still disappoint when
-more was expected. Dated history of it is usually paid, so find a source before relying on it.
+more was expected. DoltHub has free forecasts, saved every Sunday since October 2017.
 
 ## Rules for a fair test
 
@@ -281,8 +348,9 @@ reading skill, not profit. Earning from it needs trading outside market hours, w
 higher and over half of the reaction was over within about 50 minutes, or a move that continues after
 the open, which has not been found so far.
 
-The user agreed on 2026-12-29 to adapt the bot for after-hours trading if the bar is passed. Nothing in the
-bot changes before that. It would need measured after-hours spreads, limit orders, a plan for losses while
+Later on 2026-12-29 the user decided to allow after-hours trades whenever the expected return is larger than
+the costs. The bot now does so in paper mode, see "After hours" in `docs/ARCHITECTURE.md`. The expected
+return is measured as 0 today, so it makes no such trades yet. Real trades would need measured after-hours spreads, limit orders, a plan for losses while
 stop orders do not work, and paper trading first.
 
 ## Assumed account: $50,000
