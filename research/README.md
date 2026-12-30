@@ -19,7 +19,8 @@ Run these from the main folder. The first run sets up the environment.
 | `uv run --project research moonyz-research world` | Save daily measures of the market and the world, for `context` |
 | `uv run --project research moonyz-research context` | Test whether context helps the no-AI model. About a minute, no Claude |
 | `uv run --project research moonyz-research everything` | Estimate the cost of Claude with full context, and grade its saved answers. Uses Claude only with `--calls N` |
-| `uv run --project research moonyz-research charts` | Draw the results of `context` and `everything`, with the equation of each model, in `research/visualizations/` (not committed) |
+| `uv run --project research moonyz-research select` | Test whether the no-AI model earns more by trading only sure calls or large moves. Older filings only; run `context` first |
+| `uv run --project research moonyz-research charts` | Draw the results of `context`, `everything` and `select`, with the equation of each model, in `research/visualizations/` (not committed) |
 | `uv run --project research moonyz-research download` | Save 10 years of SEC filings and daily prices. Takes hours; can be stopped and continued |
 
 Results go to `~/.local/state/moonyz/research/`, including a `dashboard.html` of their own. The bot's
@@ -37,6 +38,7 @@ page, from `moonyz review`, shows only its own signals.
 | `direction_lab.py` | Has Claude and the no-AI model call them. Never touches the final test |
 | `world.py`, `context.py` | Dated market and world data, and the variables made from it |
 | `context_lab.py`, `charts.py` | Train and grade the no-AI model with and without context, and draw the results |
+| `select_lab.py` | Predict the size of a move, and test trading only some filings |
 | `archive.py` | Slow download of years of filings and daily prices |
 
 ## The replay

@@ -11,7 +11,7 @@ from matplotlib.lines import Line2D
 
 from moonyz.config import REPO
 
-from . import claude_context, context_lab
+from . import claude_context, context_lab, select_lab
 from .history import _load, research_folder
 from .textmodel import SHRINK
 
@@ -292,3 +292,99 @@ def _draw_tier(tier: str, table: dict, filings: list[dict], target: Path) -> lis
     for path, figure in zip(paths, (scores, detail), strict=True):
         figure.savefig(path, dpi=150, facecolor="white")
     return paths
+
+
+# The charts of trading only some filings, from what `select` saved.
+PARTS = {"choose": ("2021 to 2023, used to choose", "#257de0"),
+         "confirm": ("2024 to Aug 2025, to confirm", "#f47230")}
+SELECT_METHOD = (
+    r"$p = 1/(1+e^{-z})$: chance of beating the market, a ridge logistic regression.  Version shown: "
+    "VERSION.\n"
+    r"$size = k\,(e^{a_0+\sum a_i V_i}-1)$: a ridge regression on $\ln(1+|move|)$, with $V$ from the "
+    "article, the company and its last results.\n"
+    r"Surest: highest confidence $|2p-1|$.  Best: highest expected gain $|2p-1|\cdot size$.  "
+    "Cutoffs come from earlier years.\n"
+    r"Result: $\mathrm{sign}(p-0.5)\cdot move - c$, with assumed costs $c=COSTS\%$.  Whole reaction, "
+    "from the last close to the next open, which is more than could be traded.")
+
+
+def _rules_panel(axes: Axes, rows: list[dict]) -> None:
+    """The result of every rule, on the years it was chosen on and the years after."""
+    # Two dots for each rule, a little apart so that their margins do not overlap.
+    rules = list(dict.fromkeys(row["rule"] for row in rows))
+    axes.axvline(0, color=QUIET, linewidth=1.2, zorder=1)
+    for row in rows:
+        place = rules.index(row["rule"]) + (-0.16 if row["part"] == "choose" else 0.16)
+        value, color = row["after costs"], PARTS[row["part"]][1]
+        axes.errorbar(value["mean"], place, xerr=value["margin"], fmt="none", ecolor=color,
+                      elinewidth=2.2, alpha=0.55, zorder=2)
+        sns.scatterplot(x=[value["mean"]], y=[place], color=color, s=75, ax=axes, legend=False,
+                        edgecolor="white", linewidth=1.3, zorder=3)
+    axes.set_yticks(range(len(rules)), rules)
+    axes.set(ylim=(len(rules) - 0.4, -0.6), xlabel="Percent per trade", ylabel="")
+    axes.set_title("Result after assumed costs", loc="left", fontsize=11)
+    axes.grid(axis="y", visible=False)
+    axes.figure.legend(handles=[Line2D([], [], marker="o", linewidth=2, color=color, label=name)
+                                for name, color in PARTS.values()],
+                       loc="outside upper right", ncols=2, frameon=False)
+
+
+def _pair_panel(axes: Axes, bins: list[dict], names: tuple[str, str], labels: tuple[str, str],
+                groups: tuple[str, str]) -> None:
+    """What the model promised and what happened, in five groups of equal size."""
+    fifths = [groups[0], "2", "3", "4", groups[1]]
+    real = [one[names[1]] if isinstance(one[names[1]], float) else one[names[1]]["mean"]
+            for one in bins]
+    margins = [0 if isinstance(one[names[1]], float) else one[names[1]]["margin"] for one in bins]
+    sns.lineplot(x=fifths, y=[one[names[0]] for one in bins], color=QUIET, linestyle="--", ax=axes,
+                 label=labels[0], marker="o", markeredgecolor="white")
+    axes.errorbar(fifths, real, yerr=margins, fmt="none", ecolor="#1f9e77", elinewidth=2.2, alpha=0.55)
+    sns.lineplot(x=fifths, y=real, color="#1f9e77", linewidth=2, ax=axes, label=labels[1], marker="o",
+                 markersize=8, markeredgecolor="white")
+    axes.legend(frameon=False, loc="upper left")
+    axes.set(xlabel="")
+
+
+def draw_select(folder: Path, target: Path = CHARTS) -> list[Path]:
+    """Save one chart for each tier that `select` was run on."""
+    target.mkdir(exist_ok=True)
+    found = {tier: _load(research_folder(folder) / f"direction-select-{tier}.json")
+             for tier in ("large", "small")}
+    return [_draw_select(tier, saved, target) for tier, saved in found.items() if saved]
+
+
+def _draw_select(tier: str, saved: dict, target: Path) -> Path:
+    # The version that was chosen, or the simplest one if none was.
+    version, rule = saved["chosen"] or (select_lab.VERSIONS[0], "none")
+    rows = [row for row in saved["rows"] if row["version"] == version and row["after costs"]]
+    sns.set_theme(style="whitegrid", rc={
+        "grid.color": GRID, "axes.edgecolor": GRID, "text.color": INK, "axes.labelcolor": QUIET,
+        "xtick.color": QUIET, "ytick.color": INK, "font.size": 10})
+    whole = Figure(figsize=(15, 7.6), layout="constrained")
+    figure, below = whole.subfigures(2, 1, height_ratios=(6, 1.6))
+    left, middle, right = figure.subplots(1, 3, width_ratios=(1.35, 1, 1))
+
+    # The rules, then what the model promised about direction and about size.
+    _rules_panel(left, rows)
+    bins = saved["bins"][version]
+    middle.axhline(50, color=QUIET, linewidth=1.2)
+    _pair_panel(middle, bins, ("promised", "accuracy"), ("Promised", "Real, with 95% margin"),
+                ("Least sure", "Most sure"))
+    middle.set(ylabel="Accuracy (%)")
+    middle.set_title("Is it right more often when surer?", loc="left", fontsize=11)
+    _pair_panel(right, bins, ("size predicted", "size real"), ("Predicted", "Real"),
+                ("Smallest", "Largest"))
+    right.set(ylabel="Average size of the move (%)", ylim=(0, None))
+    right.set_title("Can it tell how far a stock will move?", loc="left", fontsize=11)
+
+    figure.suptitle(f"Trading only some filings: {tier} companies", x=0.01, ha="left", fontsize=14,
+                    fontweight="bold")
+    figure.supxlabel(f"Rule chosen on 2021 to 2023: {rule}. Lines show the 95% margin. The middle and "
+                     "right panels cover 2021 to Aug 2025, in five groups of equal size.",
+                     x=0.01, ha="left", fontsize=9, color=QUIET)
+    costs = 2 * context_lab.load_rubric().costs.side_pct[tier]
+    below.text(0.01, 0.95, SELECT_METHOD.replace("VERSION", version).replace("COSTS", f"{costs:g}"),
+               fontsize=9.5, color=QUIET, va="top", linespacing=1.8, in_layout=False)
+    path = target / f"select-{tier}.png"
+    whole.savefig(path, dpi=150, facecolor="white")
+    return path

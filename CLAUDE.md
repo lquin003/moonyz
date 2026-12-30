@@ -55,6 +55,7 @@ These touch real services or the user's private data, so run them only when aske
 - `moonyz-research everything`: estimates and grades saved answers; with `--calls N` it makes N Claude calls
 - `moonyz-research mood`: slow downloads from FINRA, Wikipedia and GDELT; no Claude, no orders
 - `moonyz-research world` and `context`: fetch market data and newspaper indexes; no Claude, no orders
+- `moonyz-research select` and `charts`: read saved results only; no network, Claude or orders
 - `moonyz-research direction`: makes up to 80 Claude calls; none with `--calls 0`
 - `moonyz-research learn`, `review` and `delay`: fetch prices from Yahoo; no Claude, no orders
 

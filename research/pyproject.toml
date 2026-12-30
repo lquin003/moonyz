@@ -6,6 +6,7 @@ license = "MIT"
 requires-python = ">=3.12"
 dependencies = [
     "moonyz",
+    "numpy>=2.6.0",
     "openpyxl>=3.1.5",
     "seaborn>=0.13.2",
     "xlrd>=2",

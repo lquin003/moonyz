@@ -11,7 +11,17 @@ from moonyz.prices import Prices, all_prices
 from moonyz.review import own_signals, write_dashboard
 from moonyz.rubric import load_rubric
 
-from . import archive, claude_context, context_lab, direction_lab, history, lab, mood, world
+from . import (
+    archive,
+    claude_context,
+    context_lab,
+    direction_lab,
+    history,
+    lab,
+    mood,
+    select_lab,
+    world,
+)
 from . import delay as delays
 
 
@@ -92,6 +102,12 @@ def context(folder: Path) -> int:
     return 1 if missing else 0
 
 
+def select(folder: Path, tier: str) -> int:
+    """Test whether the no-AI model does better on the filings it is surest about."""
+    print(select_lab.test(folder, tier))
+    return 0
+
+
 def everything(folder: Path, calls: int, tier: str) -> int:
     """Claude with full context. Shows only what it would cost, unless `calls` is above 0."""
     past, develop = direction_lab.periods(folder)
@@ -125,7 +141,8 @@ def download_mood(folder: Path) -> int:
 
 def draw_charts(folder: Path) -> int:
     from . import charts  # seaborn takes seconds to load, and no other command needs it
-    print("\n".join(map(str, [*charts.draw(folder), *charts.draw_claude(folder)])))
+    print("\n".join(map(str, [*charts.draw(folder), *charts.draw_claude(folder),
+                              *charts.draw_select(folder)])))
     return 0
 
 
@@ -142,9 +159,10 @@ COMMANDS = {
     "delay": "show how much of a move is left when a trade starts later",
     "direction": "test who can predict the reaction to a filing (uses Claude)",
     "context": "test whether context helps the no-AI model predict that reaction (no Claude)",
+    "select": "test whether trading only sure calls or large moves helps the no-AI model",
     "everything": "estimate the cost of Claude with full context; --calls N runs it (uses Claude)",
     "mood": "save news tone, short interest and world events, which `everything` needs (slow)",
-    "charts": "draw the results of `context` and `everything`",
+    "charts": "draw the results of `context`, `everything` and `select`",
     "world": "save daily measures of the market and the world, which `context` needs",
     "download": "save years of SEC filings and daily prices for training (takes hours)"}
 
@@ -163,7 +181,8 @@ def read_arguments() -> argparse.Namespace:
                                       "calls; 0 only grades the saved answers")
     options["everything"].add_argument("--calls", type=int, default=0,
                                        help="make at most this many Claude calls")
-    options["everything"].add_argument("--tier", choices=("large", "small"), default="large")
+    for name in ("everything", "select"):
+        options[name].add_argument("--tier", choices=("large", "small"), default="large")
     options["download"].add_argument("--years", type=int, default=10, help="how far back to go")
     for name in ("learn", "delay"):
         options[name].add_argument("--teacher", default="claude-opus-4-6",
@@ -181,6 +200,7 @@ def main() -> int:
         "delay": lambda: delay(folder, arguments.teacher),
         "direction": lambda: direction(folder, arguments.calls),
         "context": lambda: context(folder),
+        "select": lambda: select(folder, arguments.tier),
         "everything": lambda: everything(folder, arguments.calls, arguments.tier),
         "mood": lambda: download_mood(folder),
         "charts": lambda: draw_charts(folder),

@@ -133,6 +133,25 @@ untouched for the final test.
 2. **Predict the size of the move too,** and skip moves too small to cover the costs.
 3. **Add earnings surprise:** results compared with what analysts expected. This needs a data source.
 
+**Steps 1 and 2 were tested on 2026-12-29 and did not hold up.** `moonyz-research select` compares eight
+rules on three versions, all fixed before the run. It chooses on 2021 to 2023 and confirms on 2024 to
+August 2025. The development filings were not used.
+
+| Large companies, whole reaction, after costs | 2021 to 2023 | 2024 to Aug 2025 |
+|---|---|---|
+| Every filing (article + three scores) | -0.04% ± 0.14 (1,979) | -0.16% ± 0.23 (1,011) |
+| Chosen: the surest 10% (article + three scores) | +0.86% ± 0.69 (144) | -0.32% ± 1.00 (77) |
+
+- The best of 24 combinations looked good on the years it was chosen on and lost money on the next ones, so
+  it was not taken to the development filings.
+- Being surer helps a little: the most sure fifth was right 55.9% (± 4.2) of the time. But the model
+  promised 61.8%, so it is too sure of itself.
+- **The size of a move can be predicted.** Predicted and real sizes agree in rank by 0.59. The fifth
+  expected to move least moved 0.5% on average, the fifth expected to move most 5.0%. This says nothing
+  about direction, and skipping small moves did not make the trades pay.
+- For small companies the chosen rule, the surest 50% with the article only, lost 0.45% (± 0.95) and then
+  0.08% (± 1.82) a trade. The margins are too wide to say more.
+
 Hourly prices go back only two years, so steps 1 and 2 are tuned mostly on the whole reaction. That is not
 the part we could trade, and a gain there may not carry over.
 
