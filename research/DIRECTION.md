@@ -45,6 +45,35 @@ Complete: Claude answered all 766 development filings. The final test has not be
 - An earlier version of this section covered 620 filings and gave Claude 55.9%. The 146 added later are
   mostly from the newer months.
 
+## Second result: context in the no-AI model (2026-12-29)
+
+`moonyz-research context` compares seven versions of the no-AI model. Their variables and equations are in
+`context.py` and `context_lab.py`, and were fixed before the first run. World events are measured by
+newspaper indexes of policy uncertainty and geopolitical risk, with interest rates, oil and the dollar.
+The last version is the user's idea: one score for the company and one for the market and world.
+
+Accuracy on large companies:
+
+| Version | Part we could trade (502) | Whole reaction, 2020 to Aug 2025 (3,798) | Against article only, same 3,798 |
+|---|---|---|---|
+| Article only | 52.8% ± 5.0 | 51.5% ± 1.6 | |
+| Company only | 47.8% ± 4.9 | 49.2% ± 1.7 | -2.3 ± 2.1 |
+| Market and world only | 45.6% ± 3.6 | 50.6% ± 1.6 | -0.9 ± 2.0 |
+| Article + company | 50.8% ± 5.0 | 51.0% ± 1.6 | -0.5 ± 1.4 |
+| Article + market and world | 51.0% ± 4.4 | 52.4% ± 1.6 | +0.9 ± 1.2 |
+| Everything, separately | 50.8% ± 4.5 | 50.7% ± 1.6 | -0.8 ± 1.5 |
+| Article + two scores | 52.4% ± 5.1 | 52.1% ± 1.5 | +0.6 ± 0.9 |
+
+- **No version passes the bar, and context adds nothing clear.** On the 3,798 older filings, no version
+  with context beats the article alone by more than its margin.
+- The product of the two scores has a weight above zero (+2.99 ± 2.49), a hint that they matter together.
+  It is one of many weights looked at, and accuracy on unseen filings did not clearly improve.
+- The test can find such an effect: a planted signal that works only when company and world agree was
+  called right 63% of the time with a product, and 52% without.
+- Each version learned the whole reaction, not the part we could trade, for lack of older hourly prices.
+- What analysts expected is still missing, and is probably the most useful input.
+- By the rules below this does not end the idea. Claude has not been tested with everything together.
+
 ## Revised plan (2026-12-29)
 
 Written after the article-only result and before any test with context. Where an older section

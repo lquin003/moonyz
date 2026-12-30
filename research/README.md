@@ -16,6 +16,9 @@ Run these from the main folder. The first run sets up the environment.
 | `uv run --project research moonyz-research review` | Compare the bot's own signals with every replay and model |
 | `uv run --project research moonyz-research delay` | Show how much of a move is left for each reader when a trade starts later. No Claude; about a minute |
 | `uv run --project research moonyz-research direction` | Test who can predict the reaction to a filing, as planned in [DIRECTION.md](DIRECTION.md). Uses Claude; `--calls 0` only grades saved answers |
+| `uv run --project research moonyz-research world` | Save daily measures of the market and the world, for `context` |
+| `uv run --project research moonyz-research context` | Test whether context helps the no-AI model. About a minute, no Claude |
+| `uv run --project research moonyz-research charts` | Draw the results of `context`, with the equation of each model |
 | `uv run --project research moonyz-research download` | Save 10 years of SEC filings and daily prices. Takes hours; can be stopped and continued |
 
 Results go to `~/.local/state/moonyz/research/`, including a `dashboard.html` of their own. The bot's
@@ -31,6 +34,8 @@ page, from `moonyz review`, shows only its own signals.
 | `delay.py` | How much of a move is left after waiting, and how fast prices react outside market hours |
 | `direction.py` | Reactions to filings, and how well a reader called their direction |
 | `direction_lab.py` | Has Claude and the no-AI model call them. Never touches the final test |
+| `world.py`, `context.py` | Dated market and world data, and the variables made from it |
+| `context_lab.py`, `charts.py` | Train and grade the no-AI model with and without context, and draw the results |
 | `archive.py` | Slow download of years of filings and daily prices |
 
 ## The replay

@@ -10,7 +10,7 @@ from moonyz.prices import Prices, all_prices
 from moonyz.review import own_signals, write_dashboard
 from moonyz.rubric import load_rubric
 
-from . import archive, direction_lab, history, lab
+from . import archive, context_lab, direction_lab, history, lab, world
 from . import delay as delays
 
 
@@ -84,12 +84,34 @@ def direction(folder: Path, calls: int | None) -> int:
     return 1 if problems or missing else 0
 
 
+def context(folder: Path) -> int:
+    """Test whether company, market and world context help the no-AI model."""
+    bars, missing = all_prices(utcnow())
+    print("\n".join([context_lab.test(folder, bars, archive.outside_prices(bars)), *missing]))
+    return 1 if missing else 0
+
+
+def draw_charts(folder: Path) -> int:
+    from . import charts  # seaborn takes seconds to load, and no other command needs it
+    print("\n".join(map(str, charts.draw(folder))))
+    return 0
+
+
+def download_world(folder: Path) -> int:
+    for name, days in world.download_world(folder, utcnow()).items():
+        print(f"{name}: {days} days")
+    return 0
+
+
 COMMANDS = {
     "review": "compare the bot's signals with the replays and models, on a separate dashboard",
     "backtest": "have Claude read past news once, then do a review (uses Claude)",
     "learn": "train and test the no-AI model on a saved replay, then do a review",
     "delay": "show how much of a move is left when a trade starts later",
     "direction": "test who can predict the reaction to a filing (uses Claude)",
+    "context": "test whether context helps the no-AI model predict that reaction (no Claude)",
+    "charts": "draw the results of `context`",
+    "world": "save daily measures of the market and the world, which `context` needs",
     "download": "save years of SEC filings and daily prices for training (takes hours)"}
 
 
@@ -121,6 +143,9 @@ def main() -> int:
         "learn": lambda: learn(folder, ledger, arguments.teacher),
         "delay": lambda: delay(folder, arguments.teacher),
         "direction": lambda: direction(folder, arguments.calls),
+        "context": lambda: context(folder),
+        "charts": lambda: draw_charts(folder),
+        "world": lambda: download_world(folder),
         "download": lambda: download(folder, arguments.years)}
 
     # Expected problems are shown in one line, without a traceback.
