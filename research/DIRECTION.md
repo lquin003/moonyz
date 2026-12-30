@@ -74,6 +74,29 @@ Accuracy on large companies:
 - What analysts expected is still missing, and is probably the most useful input.
 - By the rules below this does not end the idea. Claude has not been tested with everything together.
 
+## Third result: short interest, sentiment and peers (2026-12-29)
+
+Seven more variables, called the mood: short interest (FINRA), the tone of economic news (San Francisco
+Fed), and how other companies of the sector reacted to their results in the last two weeks. They were
+fixed before the run. News tone about each company is not included: GDELT refused most requests, and
+only 14 of the 92 companies have any.
+
+Accuracy on large companies:
+
+| Version | Part we could trade (502) | Whole reaction, 2020 to Aug 2025 (3,798) | Against article only, same 3,798 |
+|---|---|---|---|
+| Article only | 52.8% ± 5.0 | 51.5% ± 1.6 | |
+| Mood only | 42.2% ± 3.8 | 50.9% ± 1.6 | -0.6 ± 1.9 |
+| Article + mood | 52.4% ± 4.7 | 52.3% ± 1.5 | +0.8 ± 1.1 |
+| Everything + mood | 51.4% ± 4.2 | 51.4% ± 1.6 | -0.1 ± 1.6 |
+| Article + three scores | 52.6% ± 5.1 | 52.3% ± 1.6 | +0.8 ± 0.9 |
+
+- **Still no version passes the bar, and nothing clearly beats the article alone.**
+- Mood only did worse than a coin flip on the newer filings. That is no reason to bet the other way: on
+  the older filings, which are seven times as many, it was a coin flip.
+- Eleven versions have now been graded on the same development filings. The more are tried, the more
+  likely it is that one looks good by chance, so a small lead means little.
+
 ## Revised plan (2026-12-29)
 
 Written after the article-only result and before any test with context. Where an older section

@@ -5,8 +5,8 @@ Two tests, both without Claude and without the final test period:
   filings, but only the whole reaction can be scored
 - the development filings, where the part that could be traded can be scored too
 
-One version sums up the context in two scores, one for the company and one for the market and world.
-They join the article's variables, together with their product, which counts only when both speak.
+Two versions sum up the context in scores, one each for the company, for the market and world, and in
+the last version for the mood. They join the article's variables, with the product of the first two, which counts only when both speak.
 
 THE MODELS
 
@@ -17,6 +17,7 @@ Every version is a logistic regression. textmodel.py explains its parts. For one
     A   variables from the article's text              (textmodel.read)
     C   variables about the company                    (context.company)
     W   variables about the market and the world       (context.surroundings)
+    M   variables about the mood: short interest, news sentiment and peers
     P   ten products of two variables, such as interest rates rising x bank    (context.PAIRS)
 
     article               z = b0 + sum(b*A)
@@ -26,8 +27,12 @@ Every version is a logistic regression. textmodel.py explains its parts. For one
     article + world       z = b0 + sum(b*A) + sum(w*W)
     everything            z = b0 + sum(b*A) + sum(c*C) + sum(w*W) + sum(p*P)
     article + two scores  z = b0 + sum(b*A) + g1*SC + g2*SW + g3*SC*SW
+    mood only             z = b0 + sum(m*M)
+    article + mood        z = b0 + sum(b*A) + sum(m*M)
+    everything + mood     z = b0 + sum(b*A) + sum(c*C) + sum(w*W) + sum(p*P) + sum(m*M)
+    article + three scores  z = b0 + sum(b*A) + g1*SC + g2*SW + g3*SC*SW + g4*SM
 
-    SC and SW are the z of "company only" and "world only". For the filings learned from, they come
+    SC, SW and SM are the z of "company only", "world only" and "mood only". For the filings learned from, they come
     from models that did not see that filing (`one_score`).
 
 Outcome   1 if the stock beat the market from the last close before the filing to the next open.
@@ -58,11 +63,14 @@ from .textmodel import Weights, fit, read
 from .world import saved_world
 
 YEARS = range(2020, 2026)  # judged one at a time; the years before them are only learned from
-WORKERS = 8                # models trained at the same time
+WORKERS = 12               # models trained at the same time
 GAP = timedelta(days=7)    # between the filings learned from and those judged
 ARTICLE, COMPANY, WORLD, *_ = context.VERSIONS
-SCORES = "article + two scores"
-READERS = (*context.VERSIONS, SCORES)
+MOOD = "mood only"
+SCORES, MORE_SCORES = "article + two scores", "article + three scores"
+SCORED = {SCORES: (COMPANY, WORLD), MORE_SCORES: (COMPANY, WORLD, MOOD)}
+READERS = (*context.VERSIONS, *SCORED)
+RECENT_RESULTS = 80        # more than any sector reports in two weeks
 PARTS = 4                  # each part is scored by a model that learned from the other parts
 Rows = list[dict[str, float]]
 Variables = dict[str, dict[str, float]]  # version -> variables of one filing
@@ -75,11 +83,15 @@ def variables(reactions: list[Reaction], folder: Path) -> dict[str, Variables]:
     prices, world = direction_lab.daily_prices(folder), saved_world(folder)
     if not world:
         raise RuntimeError("no saved market and world data: run moonyz-research world")
+    mood = _load(research_folder(folder) / "mood.json")
+    if not mood:
+        raise RuntimeError("no saved short interest and sentiment: run moonyz-research mood")
+    sentiment = [(date.fromisoformat(day), value) for day, value in mood["news sentiment"]]
     companies = [symbol for symbol, listing in universe().items()
                  if listing.tier in ("large", "small") and symbol in prices]
     series = {symbol: context.history(prices[symbol], prices[MARKET])
               for symbol in [*companies, MARKET]}
-    sectors, earlier = defaultdict(list), defaultdict(list)
+    sectors, earlier, results = defaultdict(list), defaultdict(list), defaultdict(list)
     for symbol in companies:
         sectors[universe()[symbol].sector].append(series[symbol])
 
@@ -98,8 +110,15 @@ def variables(reactions: list[Reaction], folder: Path) -> dict[str, Variables]:
             seen[day, sector] = context.surroundings(day, series[MARKET], sectors[sector], world)
         about = context.company(reaction, series[reaction.symbol], earlier[reaction.symbol],
                                 texts)
+        feeling = (context.short_interest(mood["short interest"].get(reaction.symbol, []), day)
+                   | context.news_sentiment(sentiment, day)
+                   | context.peers(results[sector][-RECENT_RESULTS:], reaction.symbol, day))
+
+        # From here on, this filing is one of the earlier ones.
         earlier[reaction.symbol].append(reaction)
-        return context.versions(texts[reaction.article.id], about, seen[day, sector])
+        if context._is_results(reaction):
+            results[sector].append(reaction)
+        return context.versions(texts[reaction.article.id], about, seen[day, sector], feeling)
     return {reaction.article.id: one(reaction) for reaction in reactions}
 
 
@@ -123,10 +142,11 @@ def one_score(rows: Rows, labels: list[bool], weeks: list, judged: Rows
     return learned, [weights._score(row) for row in judged]
 
 
-def _with_scores(articles: Rows, company: list[float], world: list[float]) -> Rows:
-    return [article | {"company score": one, "world score": other,
-                       "company score x world score": one * other}
-            for article, one, other in zip(articles, company, world, strict=True)]
+def _with_scores(articles: Rows, *scores: list[float]) -> Rows:
+    """Add the scores of the company, the world and perhaps the mood to the article's variables."""
+    return [article | dict(zip(("company score", "world score", "mood score"), given, strict=False))
+            | {"company score x world score": given[0] * given[1]}
+            for article, *given in zip(articles, *scores, strict=True)]
 
 
 def _train_and_judge(job: tuple[str, list[Variables], list[bool], list, dict[str, Variables]]
@@ -136,15 +156,16 @@ def _train_and_judge(job: tuple[str, list[Variables], list[bool], list, dict[str
 
     def rows(name: str) -> tuple[Rows, Rows]:
         return [one[name] for one in past], [one[name] for one in judged.values()]
-    if version == SCORES:
-        # z = b0 + sum(b*A) + g1*SC + g2*SW + g3*SC*SW: first the two scores, then the article's variables with the scores added.
-        (company, company_new), (world, world_new) = (
-            one_score(learn, labels, weeks, new) for learn, new in map(rows, (COMPANY, WORLD)))
+    if version in SCORED:
+        # z = b0 + sum(b*A) + g1*SC + g2*SW + g3*SC*SW, and g4*SM with three scores.
+        # First every score, then the article's variables with the scores added.
+        scored = [one_score(learn, labels, weeks, new)
+                  for learn, new in map(rows, SCORED[version])]
         learn, new = rows(ARTICLE)
-        learn = _with_scores(learn, company, world)
-        new = _with_scores(new, company_new, world_new)
+        learn = _with_scores(learn, *(old for old, _ in scored))
+        new = _with_scores(new, *(judged_score for _, judged_score in scored))
     else:
-        # z = b0 + the weighted sum of whatever this version holds: A, C, W and P.
+        # z = b0 + the weighted sum of whatever this version holds: A, C, W, P and M.
         learn, new = rows(version)
     weights = fit(learn, labels, weeks)
     return {key: weights.chance(row) for key, row in zip(judged, new, strict=True)}, weights
@@ -152,9 +173,13 @@ def _train_and_judge(job: tuple[str, list[Variables], list[bool], list, dict[str
 
 def _job(version: str, past: list[Reaction], judged: list[Reaction], known: dict[str, Variables]
          ) -> tuple[str, list[Variables], list[bool], list, dict[str, Variables]]:
-    return (version, [known[one.article.id] for one in past], [one.move > 0 for one in past],
-            [one.week for one in past],
-            {one.article.id: known[one.article.id] for one in judged})
+    # Only the variables that this version uses are sent to the other process.
+    names = (ARTICLE, *SCORED[version]) if version in SCORED else (version,)
+
+    def needed(reaction: Reaction) -> Variables:
+        return {name: known[reaction.article.id][name] for name in names}
+    return (version, [needed(one) for one in past], [one.move > 0 for one in past],
+            [one.week for one in past], {one.article.id: needed(one) for one in judged})
 
 
 def _year(reactions: list[Reaction], year: int) -> tuple[list[Reaction], list[Reaction]]:
@@ -278,4 +303,4 @@ def test(folder: Path, bars: dict[str, list[Bar]], outside: dict[str, list[Bar]]
         "chances": recent, "older chances": older,
         "weights": {version: {name: [weight, one.errors[name]] for name, weight in one.of.items()}
                     for version, one in weights.items()}})
-    return "\n".join([describe(tables), "", describe_scores(weights[SCORES])])
+    return "\n".join([describe(tables), "", describe_scores(weights[MORE_SCORES])])

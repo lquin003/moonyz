@@ -76,7 +76,9 @@ def test_pairs_need_both_sides():
     sides = {"interest rates rising": 2.0, "sector: tech": 1.0, "oil rising": 3.0}
     assert context.combined(sides) == {"interest rates rising x sector: tech": 2.0}
     sets = context.versions({"asks: a": 1.0}, {"sector: tech": 1.0},
-                            {"interest rates rising": 2.0})
+                            {"interest rates rising": 2.0}, {"peers reaction": 1.0})
+    assert "peers reaction" in sets["everything + mood"]
+    assert "peers reaction" not in sets["everything"]
     assert list(sets) == list(context.VERSIONS)
     assert "interest rates rising x sector: tech" in sets["everything"]
     assert sets["article"] == {"asks: a": 1.0}
@@ -151,3 +153,29 @@ def test_charts_are_drawn_from_saved_results(tmp_path):
     context_lab._save(context_lab.research_folder(tmp_path) / "direction-context.json",
                       {"tables": [table] * 5, "weights": {"article": {"asks: a": [1.0, 0.5]}}})
     assert all(path.stat().st_size > 1000 for path in charts.draw(tmp_path, tmp_path / "charts"))
+
+
+def test_mood_uses_only_what_was_public():
+    rows = [["2026-01-30", 100, 2.0], ["2026-02-13", 110, 2.0], ["2026-02-27", 900, 9.0]]
+    found = context.short_interest(rows, TODAY)
+    assert found["short interest rising"] == pytest.approx(0.5)
+    assert found["short interest unusual"] == pytest.approx(0)
+    assert context.short_interest(rows[:1], TODAY) == {}
+
+    # A split triples the shares, which says nothing about bets.
+    split = [["2026-01-30", 100, 2.0], ["2026-02-13", 300, 2.0]]
+    assert context.short_interest(split, TODAY)["short interest rising"] == 0
+
+    # The sentiment index stops the day before.
+    index = [(day, 0.1 if day < TODAY else 9.0) for day in SESSIONS]
+    assert context.news_sentiment(index, TODAY)["news sentiment"] == pytest.approx(0.5)
+
+
+def test_peers_are_other_companies_that_just_reported():
+    def reported(days, symbol, move):
+        evening = EVENING + timedelta(hours=1) - timedelta(days=days)  # after the close in winter too
+        return filing(evening, f"{days}", symbol=symbol, move=move)
+    results = [reported(40, "MSFT", -9.0), reported(5, "MSFT", 3.0), reported(4, "AAPL", -9.0),
+               reported(0, "NVDA", -9.0)]
+    assert context.peers(results, "AAPL", TODAY) == {"peers reaction": 1.0, "peers reporting": 0.2}
+    assert context.peers(results[:1], "AAPL", TODAY) == {}

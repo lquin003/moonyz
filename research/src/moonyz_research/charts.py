@@ -21,22 +21,30 @@ TARGET = 55  # percent; the bar set in DIRECTION.md
 LABELS = {"article": "Article only", "company only": "Company only",
           "world only": "Market + world only", "article + company": "Article + company",
           "article + world": "Article + market + world", "everything": "Everything, separately",
-          "article + two scores": "Article + two scores"}
+          "mood only": "Mood only", "article + mood": "Article + mood",
+          "everything + mood": "Everything + mood", "article + two scores": "Article + two scores",
+          "article + three scores": "Article + three scores"}
 
 
 # The equations under each chart, as explained in context_lab.py. {n} is the number of variables.
 SUMS = {"A": r"\sum\beta_i A_i", "C": r"\sum\gamma_j C_j", "W": r"\sum\omega_k W_k",
-        "P": r"\sum\pi_m P_m"}
+        "P": r"\sum\pi_m P_m", "M": r"\sum\mu_n M_n"}
 EQUATIONS = {
     "article": ("A",), "company only": ("C",), "world only": ("W",),
     "article + company": ("A", "C"), "article + world": ("A", "W"),
     "everything": ("A", "C", "W", "P"),
-    "article + two scores": ("A", r"\lambda_1 S_C", r"\lambda_2 S_W", r"\lambda_3 S_C S_W")}
+    "mood only": ("M",), "article + mood": ("A", "M"),
+    "everything + mood": ("A", "C", "W", "P", "M"),
+    "article + two scores": ("A", r"\lambda_1 S_C", r"\lambda_2 S_W", r"\lambda_3 S_C S_W"),
+    "article + three scores": ("A", r"\lambda_1 S_C", r"\lambda_2 S_W", r"\lambda_3 S_C S_W",
+                               r"\lambda_4 S_M")}
 METHOD = (
     r"All no-AI models are logistic regressions:  $P(\mathrm{{beats\ the\ market}}) = 1/(1+e^{{-z}})$. "
     "Ridge penalty {shrink:.0f}, errors clustered by week.\n"
     r"$A$: article text.  $C$: company.  $W$: market and world.  $P$: products of two variables.  "
-    r"$S_C, S_W$: $z$ of the company-only and world-only models, made without the filing itself.")
+    r"$M$: short interest, news sentiment, peers." "\n"
+    r"$S_C, S_W, S_M$: $z$ of the company-only, world-only and mood-only models, made without the "
+    "filing itself.")
 
 
 def _equations(weights: dict) -> tuple[str, str, str]:
@@ -87,7 +95,7 @@ def _print_models(figure: Figure, weights: dict, claude: bool) -> None:
 
     # One line for each model.
     for place, column in zip((0.01, 0.19, 0.62), _equations(weights), strict=True):
-        figure.text(place, 0.66, column, fontsize=10, color=INK, **style)
+        figure.text(place, 0.70, column, fontsize=10, color=INK, **style)
 
 
 def _figure(weights: dict, tables: list[tuple[dict, str]], measure: str, heading: str, note: str, label: str,
@@ -96,8 +104,8 @@ def _figure(weights: dict, tables: list[tuple[dict, str]], measure: str, heading
     sns.set_theme(style="whitegrid", rc={
         "grid.color": GRID, "axes.edgecolor": GRID, "text.color": INK, "axes.labelcolor": QUIET,
         "xtick.color": QUIET, "ytick.color": INK, "font.size": 10})
-    whole = Figure(figsize=(max(4.3 * len(tables) + 1.6, 12), 8.6), layout="constrained")
-    figure, below = whole.subfigures(2, 1, height_ratios=(5.4, 3.2))
+    whole = Figure(figsize=(max(4.3 * len(tables) + 1.6, 12), 10.6), layout="constrained")
+    figure, below = whole.subfigures(2, 1, height_ratios=(6.2, 4.4))
     panels = figure.subplots(1, len(tables), sharey=True, sharex=True, squeeze=False)[0]
     for axes, (table, title) in zip(panels, tables, strict=True):
         _panel(axes, table, measure, title, line, digits)
@@ -130,7 +138,7 @@ def draw(folder: Path, target: Path = CHARTS) -> list[Path]:
         "How often each model calls the direction right: large companies",
         f"{margin} Solid line: a coin flip. Dashed line: the 55% needed to pass, on the part you "
         "could trade. Claude has not read the older filings.",
-        "Accuracy (%)", 50, 1, (40, 62))
+        "Accuracy (%)", 50, 1, (37, 62))
     accuracy.axes[0].axvline(TARGET, color=QUIET, linewidth=1.2, linestyle=(0, (4, 3)), zorder=1)
     profit = _figure(
         saved["weights"], [(main, "Large companies"), (small, "Small companies")], "after costs",
@@ -141,7 +149,7 @@ def draw(folder: Path, target: Path = CHARTS) -> list[Path]:
         saved["weights"], [(older, "2020 to Aug 2025"), (whole, "Sep 2025 to Jun 2026")], "gained",
         "Accuracy gained or lost against the article-only model: large companies",
         f"{margin} Solid line: no difference from the no-AI model that sees only the article. "
-        "Whole reaction. Claude has not read the older filings.", "Points of accuracy", 0, 1, (-13, 6))
+        "Whole reaction. Claude has not read the older filings.", "Points of accuracy", 0, 1, (-15.5, 6))
 
     # In the repo, but listed in .gitignore, so they are never committed.
     target.mkdir(exist_ok=True)

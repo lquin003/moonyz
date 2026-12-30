@@ -10,12 +10,14 @@ In the equations of context_lab.py, COMPANY is C, MARKET and WORLD together are 
 COMPANY     how the stock moved before, how it reacted to its last results, and its sector
 MARKET      the trend and swings of the whole market, and the trend of the sector
 WORLD       interest rates, oil, the dollar, policy uncertainty and geopolitical risk
+MOOD        short interest, news sentiment and how similar companies just reacted. M in the equations.
+            Added on 2026-12-29 after the first result, and also fixed before its own result was seen
 COMBINED    pairs that may only matter together, such as interest rates and a bank
 """
 import math
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from itertools import pairwise
 from statistics import fmean, pstdev
 
@@ -28,6 +30,10 @@ from .world import Series
 SWINGS = 60          # trading days used for a stock's normal daily swing
 YEAR = 252           # trading days
 RECENT = 30          # days in which earlier filings count as recent
+SHORTS_LATE = timedelta(days=14)  # a report on short interest is public by then
+SHORT_REPORTS = 24   # a year of reports, for what is normal
+SPLIT = 60.0         # percent; a larger change in borrowed shares is a stock split, not a bet
+PEER_DAYS = 14       # how long the reactions of similar companies count
 GUIDANCE_DAYS = 200  # how long earlier guidance counts
 
 # Variables that are multiplied with each other. Each needs both sides to be other than zero.
@@ -44,7 +50,8 @@ PAIRS = (
     ("last results reaction", "share of figures rising"),
 )
 VERSIONS = ("article", "company only", "world only", "article + company", "article + world",
-            "everything")  # "world" includes the market
+            "everything", "mood only", "article + mood",
+            "everything + mood")  # "world" includes the market
 
 
 @dataclass(frozen=True)
@@ -183,16 +190,54 @@ def surroundings(day: date, market: History, peers: list[History],
                     for name in ("policy uncertainty", "geopolitical risk") if name in values}
 
 
+def short_interest(rows: list[list], day: date) -> dict[str, float]:
+    """How heavily investors bet on a fall, from reports that were public by the close of a day.
+
+    rows  [day it describes, shares sold short, days of trading needed to buy them back]
+    """
+    public = [row for row in rows if date.fromisoformat(row[0]) + SHORTS_LATE <= day]
+    if len(public) < 2 or not public[-1][2] or not public[-2][1]:
+        return {}
+    cover = max(public[-1][2], 0.1)
+    usual = max(fmean(row[2] or 0 for row in public[-SHORT_REPORTS:]), 0.1)
+    change = (public[-1][1] / public[-2][1] - 1) * 100
+    return {"short interest": math.log(cover), "short interest unusual": math.log(cover / usual),
+            "short interest rising": change / 20 if abs(change) < SPLIT else 0.0}
+
+
+def news_sentiment(series: Series, day: date) -> dict[str, float]:
+    """The tone of economic news before a day, and how it changed over a month."""
+    values = _before(series, day)
+    if len(values) < 31:
+        return {}
+    return {"news sentiment": values[-1] / 0.2,
+            "news sentiment rising": (values[-1] - values[-31]) / 0.1}
+
+
+def peers(results: list[Reaction], symbol: str, day: date) -> dict[str, float]:
+    """How other companies of the sector just reacted to their own results.
+
+    results  filings with results from the whole sector, oldest first
+    """
+    others = [one.move for one in _known(results, day) if one.symbol != symbol
+              and (day - around(one.article.published)[1]).days <= PEER_DAYS]
+    if not others:
+        return {}
+    return {"peers reaction": _clip(fmean(others) / 3), "peers reporting": len(others) / 5}
+
+
 def combined(variables: dict[str, float]) -> dict[str, float]:
     """The pairs in which both sides are known."""
     return {f"{one} x {other}": variables[one] * variables[other]
             for one, other in PAIRS if variables.get(one) and variables.get(other)}
 
 
-def versions(article: dict[str, float], about: dict[str, float],
-             around_it: dict[str, float]) -> dict[str, dict[str, float]]:
+def versions(article: dict[str, float], about: dict[str, float], around_it: dict[str, float],
+             mood: dict[str, float]) -> dict[str, dict[str, float]]:
     """The sets of variables that are compared."""
     everything = article | about | around_it
+    everything |= combined(everything)
     return dict(zip(VERSIONS, (article, about, around_it, article | about,
-                               article | around_it, everything | combined(everything)),
+                               article | around_it, everything, mood, article | mood,
+                               everything | mood),
                     strict=True))
