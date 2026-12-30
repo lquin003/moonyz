@@ -25,7 +25,9 @@ Each hour, at :35:
 4. **Consider buys.** Code checks the price, spread, position limits and cash, and sets the size.
 5. **Write the reports.**
 
-News is collected day and night, but trades happen only in regular New York market hours.
+News is collected day and night. Real orders are allowed only in regular New York market hours. Simulated
+trades may also be opened after hours, if their expected return is larger than their costs. By the last
+measurement Claude's confidence is worth nothing there, so for now none are.
 
 The design, threat model and limits are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

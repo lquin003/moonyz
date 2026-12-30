@@ -66,8 +66,8 @@ At :35 every hour, day and night:
 2. Pull the feeds. New articles about an allowed ticker get their full text.
 3. Make **at most one** Claude call, covering up to 10 articles of 900 words. No relevant news
    means no call. Extra articles wait for the next hour.
-4. Check exits again, then consider buys (market hours only). Overnight signals wait for the open
-   and face current prices.
+4. Check exits again, then consider buys (market hours only, but see below). Overnight signals wait
+   for the open and face current prices.
 5. Write the report.
 
 If the computer was asleep, the next run picks up what is still in the feeds. PR Newswire lists only
@@ -87,6 +87,25 @@ Set in `config.toml` for a $500 account:
   `moonyz reset-halt`.
 - **Skipped:** news over 24 hours old, unless it came out after the last close; stale quotes; wide
   spreads; prices under $3; halted stocks.
+
+## After hours
+
+Simulated trades may be opened from 7:00 to the open and for four hours after the close. All the
+limits above apply, and also:
+
+    expected return = (2q - 1) * typical move       must be larger than
+    costs           = spread + 2 * slippage         and borrowing, for a short
+
+- **`q` is the corrected confidence:** `ln(q / (1 - q)) = worth * ln(p / (1 - p))`, with `p` the confidence
+  that Claude gave. `worth` is measured by `moonyz-research worth`.
+- **Measured on 2026-12-29: worth 0,** so the expected return is 0 and nothing is traded. 232 calls by Opus 4.6
+  with the bot's prompt, from before July 2026, were right 50.0% (± 4.9) of the time from the first
+  after-hours price to the open, and lost 0.21% (± 0.48) each before costs. The bot itself uses another model.
+- **Closed after the next open,** because that is the move that was measured. Nothing is closed before it,
+  so a stop-loss does not work overnight.
+- **A refused signal is kept** and considered again at the open, by the usual rules.
+- **Real orders are refused.** Robinhood takes fractional shares only in regular hours, and most large
+  companies cost more than one position. Whole shares would need limit orders, which are not built.
 
 ## Betting on falling prices
 

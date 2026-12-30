@@ -1,11 +1,12 @@
 """Every rule that decides whether money moves. Pure functions: no network, clock or database."""
 
+import math
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 
-from .config import Limits, Tier
-from .market import NY, news_is_fresh, sessions_between
+from .config import AfterHours, Limits, Paper, Tier
+from .market import NY, in_after_hours, news_is_fresh, next_open, sessions_between
 from .models import Account, Position, Quote, Signal
 from .universe import universe
 
@@ -106,20 +107,71 @@ def check_entry(
     return _check_buy(listing.tier, book, limits)
 
 
+def signal_problem(signal: Signal, limits: Limits, now: datetime) -> str | None:
+    """Why a signal is not clear, convincing and recent, or None if it is."""
+    if signal.direction == "neutral":
+        return "neutral"
+    if signal.confidence < limits.min_confidence:
+        return f"confidence {signal.confidence:.2f} below {limits.min_confidence:.2f}"
+    if not news_is_fresh(signal.published, now, limits.max_news_age_hours):
+        return "news too old"
+    return None
+
+
 def check_signal(
     signal: Signal, quote: Quote | None, book: Book, limits: Limits, now: datetime
 ) -> Decision:
-    # The signal itself must be clear, convincing and recent.
-    if signal.direction == "neutral":
-        return no("neutral")
-    if signal.confidence < limits.min_confidence:
-        return no(f"confidence {signal.confidence:.2f} below {limits.min_confidence:.2f}")
-    if not news_is_fresh(signal.published, now, limits.max_news_age_hours):
-        return no("news too old")
+    if problem := signal_problem(signal, limits, now):
+        return no(problem)
 
     # Then the rules for any trade apply.
     side = "buy" if signal.direction == "up" else "short"
     return check_entry(signal.symbol, side, quote, book, limits, now)
+
+
+def expected_return(confidence: float, tier: Tier, settings: AfterHours) -> float:
+    """What a trade until the next open earns on average before costs, in percent.
+
+    The confidence is first corrected for how much of it was deserved in the past:
+        ln(q / (1 - q)) = worth * ln(p / (1 - p))
+    A trade that is right with chance q then earns (2q - 1) times the typical move.
+    """
+    limited = min(max(confidence, 0.001), 0.999)
+    log_odds = settings.confidence_worth * math.log(limited / (1 - limited))
+    chance = 1 / (1 + math.exp(-log_odds))
+    return (2 * chance - 1) * settings.typical_move_pct.get(tier, 0.0)
+
+
+def after_hours_costs(side: str, tier: Tier, quote: Quote, paper: Paper, now: datetime) -> float:
+    """What a trade until the next open costs, in percent: the spread, slippage and borrowing.
+
+    Half of the spread is paid now and half when closing. It is usually narrower by then, so this
+    errs on the high side.
+    """
+    days = (next_open(now) - now).total_seconds() / 86400
+    borrowing = paper.borrow_fee_annual_pct[tier] * days / 365 if side == "short" else 0.0
+    return quote.spread_pct + 2 * paper.slippage_pct + borrowing
+
+
+def check_after_hours(signal: Signal, quote: Quote | None, book: Book, limits: Limits,
+                      settings: AfterHours, paper: Paper, now: datetime) -> Decision:
+    """All the usual rules, and then the expected return must be larger than the costs."""
+    if book.mode != "paper":
+        return no("real trades are made only in regular hours")
+    if problem := signal_problem(signal, limits, now):
+        return no(problem)
+
+    # Whatever stands in the way tonight may be gone at the open, so the signal is kept.
+    verdict = check_signal(signal, quote, book, limits, now)
+    if not verdict.approved:
+        return replace(verdict, retry=True)
+    tier = universe()[signal.symbol].tier
+    expected = expected_return(signal.confidence, tier, settings)
+    costs = after_hours_costs(verdict.side, tier, quote, paper, now)
+    compared = f"after hours: expected return {expected:.2f}%, costs {costs:.2f}%"
+    if expected <= costs:
+        return Decision(False, compared, retry=True)
+    return replace(verdict, reason=compared)
 
 
 def exit_reason(
@@ -135,6 +187,10 @@ def exit_reason(
         against = "up"
     if change <= -limits.stop_pct[position.tier]:
         return f"stop: {change:.1f}%"
+
+    # A trade from outside regular hours was only meant to last until the market opened.
+    if in_after_hours(position.opened):
+        return "after-hours trade, closed after the open"
 
     # Held long enough, in trading days.
     held = sessions_between(position.opened.astimezone(NY).date(), now.astimezone(NY).date())

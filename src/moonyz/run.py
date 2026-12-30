@@ -12,7 +12,7 @@ from .broker.base import Broker, BrokerError
 from .condense import garbled, routine
 from .config import Config
 from .ledger import Ledger
-from .market import NY, is_open, news_is_fresh, utcnow
+from .market import NY, in_after_hours, is_open, news_is_fresh, utcnow
 from .models import Article, Order, Position, Quote, Signal
 from .sources import edgar, fda, trials, wires
 from .sources.base import make_id
@@ -156,9 +156,12 @@ class Agent:
     # Trading
 
     def trade(self, entries: bool) -> None:
-        # Nothing happens outside market hours, or while the user has stopped trading.
-        if not is_open(self.clock()):
+        # Outside regular hours only simulated trades can be opened, and nothing is closed.
+        regular = is_open(self.clock())
+        if not regular and not (entries and self._after_hours()):
             return
+
+        # Nothing happens while the user has stopped trading.
         if (self.folder / "STOP").exists():
             if entries:
                 self.ledger.event(self.clock(), "stopped", "no orders, including exits")
@@ -167,13 +170,19 @@ class Agent:
         # Any failure ends trading for this cycle.
         try:
             self.broker.reconcile(self.clock())
-            self.exits()
+            if regular:
+                self.exits()
             if entries:
-                self.entries()
+                self.entries(regular)
         except BrokerError as error:
             self.problem("broker", str(error))
         except Exception as error:
             self.problem("broker", f"unexpected {type(error).__name__}: {error}")
+
+    def _after_hours(self) -> bool:
+        """Whether new trades may be considered now, outside regular hours."""
+        return (self.config.after_hours.enabled and self.mode == "paper"
+                and in_after_hours(self.clock()))
 
     def exits(self) -> None:
         positions = self.broker.positions()
@@ -226,26 +235,31 @@ class Agent:
         today = now.astimezone(NY).replace(hour=0, minute=0, second=0, microsecond=0)
         day_start = self._day_start_equity(today)
 
-        # The highest value so far, which the drawdown limit is measured from.
+        # The highest value so far, which the drawdown limit is measured from. Prices outside regular
+        # hours can be far off, so they never change it, set a lasting halt or enter the record.
+        regular = is_open(now)
         peak = max(float(self.ledger.get(f"peak:{self.mode}") or 0), account.equity)
-        self.ledger.set(f"peak:{self.mode}", str(peak))
+        if regular:
+            self.ledger.set(f"peak:{self.mode}", str(peak))
 
         # A halt that was saved earlier outranks a new check.
         halt = self.ledger.get(f"halt:{self.mode}") or risk.halt_reason(
             account.equity, day_start or account.equity, peak, self.config.limits)
-        if halt == "drawdown":
+        if halt == "drawdown" and regular:
             self.ledger.set(f"halt:{self.mode}", halt)  # stays until `moonyz reset-halt`
 
-        self.ledger.add_equity(now, self.mode, account.equity)
+        if regular:
+            self.ledger.add_equity(now, self.mode, account.equity)
         return risk.Book(self.mode, account, self.broker.positions(), self._bought_since(today),
                          halt)
 
-    def entries(self) -> None:
+    def entries(self, regular: bool = True) -> None:
         # Look at the new signals, and at whether bad news is broad enough to buy an inverse fund.
         limits = self.config.limits
         pending = self.ledger.signals(status="pending")
         inverse = risk.broad_inverse(
-            self.ledger.signals(since=self.clock() - timedelta(hours=24)), limits)
+            self.ledger.signals(since=self.clock() - timedelta(hours=24)), limits) \
+            if regular else None
 
         # One request for every quote needed, including those for positions already held.
         wanted = {position.symbol for position in self.broker.positions()}
@@ -254,15 +268,16 @@ class Agent:
         quotes = self.broker.quotes(sorted(wanted)) if wanted else {}
 
         for signal in pending:
-            self._act_on_signal(signal, quotes)
+            self._act_on_signal(signal, quotes, regular)
         if inverse:
             self._buy_inverse(inverse, quotes)
         self._book(quotes)  # leaves an up-to-date equity record
 
-    def _act_on_signal(self, signal: Signal, quotes: dict[str, Quote]) -> None:
-        now = self.clock()
-        verdict = risk.check_signal(signal, quotes.get(signal.symbol), self._book(quotes),
-                                    self.config.limits, now)
+    def _act_on_signal(self, signal: Signal, quotes: dict[str, Quote], regular: bool) -> None:
+        now, settings = self.clock(), self.config
+        facts = (signal, quotes.get(signal.symbol), self._book(quotes), settings.limits)
+        verdict = risk.check_signal(*facts, now) if regular else risk.check_after_hours(
+            *facts, settings.after_hours, settings.paper, now)
         self.ledger.decide(now, self.mode, signal.symbol, signal.direction, verdict.approved,
                            verdict.reason, signal.id)
         if verdict.approved:

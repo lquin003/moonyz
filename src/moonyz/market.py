@@ -81,6 +81,21 @@ def is_open(now: datetime) -> bool:
     return hours is not None and hours[0] <= now < hours[1]
 
 
+def in_after_hours(now: datetime) -> bool:
+    """From 7:00 to the open, and for four hours after the close, on trading days."""
+    hours = session(now.astimezone(NY).date())
+    if hours is None or is_open(now):
+        return False
+    return datetime.combine(hours[0].date(), time(7), NY) <= now < hours[1] + timedelta(hours=4)
+
+
+def next_open(now: datetime) -> datetime:
+    """The next time the market opens."""
+    day = now.astimezone(NY).date()
+    hours = session(day)
+    return hours[0] if hours and now < hours[0] else session(next_session(day))[0]
+
+
 def next_session(day: date) -> date:
     day += timedelta(days=1)
     while not is_session(day):

@@ -51,11 +51,18 @@ class Limits(Strict):
     broad_min_companies: int
 
 
+class AfterHours(Strict):
+    enabled: bool
+    confidence_worth: float = Field(ge=0, le=1.5)
+    typical_move_pct: dict[Tier, float]
+
+
 class Config(Strict):
     mode: Literal["paper", "live"]
     paper: Paper
     analyst: Analyst
     limits: Limits
+    after_hours: AfterHours
 
 
 def state_dir() -> Path:

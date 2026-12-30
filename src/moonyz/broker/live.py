@@ -6,6 +6,7 @@ from typing import Protocol
 
 from ..config import Limits
 from ..ledger import Ledger
+from ..market import is_open
 from ..models import Account, Fill, Order, Position, Quote
 from .base import BrokerError
 
@@ -81,6 +82,8 @@ class LiveBroker:
     def submit(self, order: Order, quote: Quote, now: datetime) -> str:
         # Repeat the safety checks, against what Robinhood says right now.
         self._require_unlocked()
+        if not is_open(now):
+            raise BrokerError("real orders are sent only in regular market hours")
         if order.side not in ("buy", "sell"):
             raise BrokerError("real short selling is not allowed")
         if order.side == "sell" and order.qty > self.wire.positions().get(order.symbol, 0) + 1e-9:

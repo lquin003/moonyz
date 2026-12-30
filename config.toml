@@ -34,3 +34,13 @@ max_quote_age_seconds = 120
 max_spread_pct = { large = 0.5, etf = 0.5, small = 1.5, inverse = 0.5 }
 min_price = 3.0
 broad_min_companies = 5   # distinct companies with bad news in 24h before buying an inverse ETF
+
+# Simulated trades outside regular hours (7:00 to the open, and four hours after the close), only when
+# the expected return is larger than the costs. They are closed after the next open.
+[after_hours]
+enabled = true
+# How much of the confidence was deserved, from 0 (none) to 1 (all of it). Measured with
+# `moonyz-research worth` on 232 calls from before July 2026: they were right 50.0% of the time, so 0. While
+# it is 0 the expected return is 0 and nothing is traded. Raise it only after a better measurement.
+confidence_worth = 0.0
+typical_move_pct = { large = 2.5, small = 2.5 }   # measured: average move left until the next open
