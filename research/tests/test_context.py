@@ -179,3 +179,10 @@ def test_peers_are_other_companies_that_just_reported():
                reported(0, "NVDA", -9.0)]
     assert context.peers(results, "AAPL", TODAY) == {"peers reaction": 1.0, "peers reporting": 0.2}
     assert context.peers(results[:1], "AAPL", TODAY) == {}
+
+
+def test_no_trade_costs_nothing():
+    after_costs = context_lab._measures("large")["after costs"]
+    assert after_costs(0.5, 3.0) == 0
+    assert after_costs(0.51, 3.0) == pytest.approx(3.0 + after_costs(0.51, 0.0))
+    assert after_costs(0.51, 0.0) < 0

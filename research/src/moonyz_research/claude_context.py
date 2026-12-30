@@ -6,9 +6,11 @@ to the next open. Everything shown was public by the time of that price:
 - prices of the stock and the market, up to the last close before the news
 - the company's earlier filings, and how the stock reacted to them
 - short interest, two weeks after the day it describes, because it is published later
-- news tone, newspaper indexes, rates and oil, up to the day before the last close
+- the tone of economic news, newspaper indexes, rates and oil, up to the day before the last close
 - world events of the three days before the day of the last close, as Wikipedia showed them the
   next afternoon
+The tone of news about each company is left out: GDELT has it for too few companies, and showing it
+for some would make the comparison uneven.
 
 Filings are only read together if they share the last close before the news. Otherwise the market
 context of a later filing could give away how an earlier one turned out.
@@ -33,7 +35,7 @@ from moonyz.universe import universe
 from . import context, context_lab, direction_lab
 from .context import History
 from .direction import Reaction, around
-from .history import _load, batches, research_folder
+from .history import _load, _save, batches, research_folder
 from .world import Series, saved_world
 
 EARLIER = 4          # earlier filings shown for each company
@@ -75,7 +77,6 @@ class Known:
     earlier: dict[str, list[Reaction]]     # by company, oldest first
     world: dict[str, Series]
     shorts: dict[str, list[list]]
-    news: dict[str, dict[str, Series]]     # by company: tone and volume
     events: dict[str, list[str]]           # by day
 
 
@@ -88,8 +89,7 @@ def load(folder: Path, reactions: list[Reaction]) -> Known:
     private = research_folder(folder)
     prices, mood = direction_lab.daily_prices(folder), _load(private / "mood.json")
     events, world = _load(private / "world-events.json"), saved_world(folder)
-    news = _load(private / "company-news.json")
-    if not (mood and events and world and news):
+    if not (mood and events and world):
         raise RuntimeError("no saved context: run moonyz-research world and moonyz-research mood")
 
     earlier = defaultdict(list)
@@ -100,9 +100,7 @@ def load(folder: Path, reactions: list[Reaction]) -> Known:
                 else context.history(prices[MARKET], prices[MARKET])
                 for symbol, days in prices.items()},
         earlier=earlier, world=world | {"news sentiment": _rows(mood["news sentiment"])},
-        shorts=mood["short interest"], events=events,
-        news={symbol: {name: _rows(rows) for name, rows in one.items()}
-              for symbol, one in news.items()})
+        shorts=mood["short interest"], events=events)
 
 
 def _moves(series: History, day: date) -> dict[str, float]:
@@ -126,18 +124,6 @@ def _shorts(rows: list[list], day: date) -> dict[str, float]:
             "change_percent": round((public[-1][1] / public[-2][1] - 1) * 100, 1)}
 
 
-def _news(series: dict[str, Series], day: date) -> dict[str, float]:
-    """The tone and amount of news about the company last week, next to the three months before."""
-    past = {name: context._before(rows, day) for name, rows in series.items()}
-    if any(len(past.get(name, [])) < 97 for name in ("tone", "volume")):
-        return {}
-    usual = fmean(past["volume"][-97:-7])
-    return {"tone_last_week": round(fmean(past["tone"][-7:]), 1),
-            "tone_usually": round(fmean(past["tone"][-97:-7]), 1),
-            "amount_compared_with_usual": round(fmean(past["volume"][-7:]) / usual, 1)
-            if usual else 0}
-
-
 def _earlier(reaction: Reaction) -> dict:
     """The start of an earlier filing and how the stock reacted."""
     # The cover page is only recognized as a whole, so it is removed before the text is cut.
@@ -155,7 +141,6 @@ def company(reaction: Reaction, known: Known) -> dict:
     parts = {"sector": universe()[symbol].sector,
              "stock_compared_with_market_percent": _moves(known.series[symbol], day),
              "short_interest": _shorts(known.shorts.get(symbol, []), day),
-             "news_before": _news(known.news.get(symbol, {}), day),
              "earlier_filings": [_earlier(one) for one in past[-EARLIER:]]}
     return {name: part for name, part in parts.items() if part}
 
@@ -246,14 +231,34 @@ def estimate_usage(develop: list[Reaction], known: Known, settings: Analyst) -> 
                            for length in lengths)), OUT_PER_FILING * len(reactions))
 
 
+def results_path(folder: Path) -> Path:
+    return research_folder(folder) / "direction-everything.json"
+
+
 def grade(folder: Path, develop: list[Reaction]) -> str:
-    """Grade the saved answers on the main score, next to the article-only readers."""
+    """Grade the saved answers on the main score, next to the article-only readers.
+
+    All readers are graded on the filings that Claude has read with everything. The results are
+    saved for the charts.
+    """
     def chances(path: Path) -> dict[str, float]:
         return {key: answer["chance_up"] for key, answer in _load(path).items()}
     readers = {context_lab.ARTICLE:
                _load(research_folder(folder) / "direction-context.json")["chances"]["article"],
                "Claude, article": chances(direction_lab.answers_path(folder)),
                "Claude, everything": chances(answers_path(folder))}
-    tables = [context_lab.table(f"{tier} companies, the part that could be traded", tier, "rest",
-                                develop, readers) for tier in ("large", "small")]
-    return context_lab.describe([one for one in tables if one["filings"]])
+    tables = {tier: context_lab.table(f"{tier} companies, the part that could be traded", tier,
+                                      "rest", develop, readers) for tier in ("large", "small")}
+    tables = {tier: one for tier, one in tables.items() if one["filings"]}
+
+    # Every filing with its chances and what followed, oldest first.
+    shared = sorted((one for one in develop if one.rest is not None
+                     and all(one.article.id in known for known in readers.values())),
+                    key=lambda one: one.article.published)
+    filings = [{"tier": one.tier, "published": one.article.published.isoformat(), "rest": one.rest,
+                "chances": {reader: known[one.article.id] for reader, known in readers.items()}}
+               for one in shared]
+    _save(results_path(folder), {
+        "tables": {tier: context_lab.saved_table(one) for tier, one in tables.items()},
+        "filings": filings})
+    return context_lab.describe(list(tables.values()))

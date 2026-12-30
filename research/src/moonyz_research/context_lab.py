@@ -213,11 +213,15 @@ def judge(past: list[Reaction], develop: list[Reaction], known: dict[str, Variab
 
 
 def _measures(tier: str) -> dict[str, Callable[[float, float], float]]:
-    """What is averaged over the calls. Costs are those assumed in rubric.toml, both ways."""
+    """What is averaged over the calls. Costs are those assumed in rubric.toml, both ways.
+
+    A chance of exactly 50% is no trade, so it costs nothing.
+    """
     costs = 2 * load_rubric().costs.side_pct[tier]
     return {"accuracy": lambda chance, move: 100 * direction.right(chance, move),
             "caught": direction.caught,
-            "after costs": lambda chance, move: direction.caught(chance, move) - costs}
+            "after costs": lambda chance, move: direction.caught(chance, move)
+            - (costs if chance != 0.5 else 0)}
 
 
 def _part(reaction: Reaction, part: str) -> float | None:
@@ -249,6 +253,12 @@ def table(title: str, tier: str, part: str, reactions: list[Reaction], readers: 
     rows = {reader: {name: measured(reader, name) for name in measures}
             | {"gained": None if reader == ARTICLE else gained(reader)} for reader in readers}
     return {"title": title, "filings": len(shared), "rows": rows}
+
+
+def saved_table(one: dict) -> dict:
+    """A table in a form that can be saved."""
+    return one | {"rows": {reader: {name: value and asdict(value) for name, value in row.items()}
+                           for reader, row in one["rows"].items()}}
 
 
 def _cell(value: Estimate | None, digits: int = 1) -> str:
@@ -297,9 +307,7 @@ def test(folder: Path, bars: dict[str, list[Bar]], outside: dict[str, list[Bar]]
         table(f"Small companies, whole reaction, {YEARS[0]} to {YEARS[-1]}", "small", "whole",
               past, older)]
     _save(research_folder(folder) / "direction-context.json", {
-        "tables": [one | {"rows": {reader: {name: value and asdict(value)
-                                            for name, value in row.items()}
-                                   for reader, row in one["rows"].items()}} for one in tables],
+        "tables": [saved_table(one) for one in tables],
         "chances": recent, "older chances": older,
         "weights": {version: {name: [weight, one.errors[name]] for name, weight in one.of.items()}
                     for version, one in weights.items()}})

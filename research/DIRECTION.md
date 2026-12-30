@@ -1,7 +1,8 @@
 # Predicting direction from news and its context
 
-Item 5 of the to-do list, written on 2026-12-28. The first test, article only, is
-`moonyz-research direction`. The other layers have not been built.
+Item 5 of the to-do list, written on 2026-12-28. **Where it stands on 2026-12-29:** no reader has shown an
+edge that could be traded. Claude is on hold, and the free no-AI model comes first. See the fourth result and
+"Now: improve the free model".
 
 **The question:** does Claude call the direction of a stock's reaction better when it sees the
 situation around the news, and not only the article?
@@ -97,6 +98,44 @@ Accuracy on large companies:
 - Eleven versions have now been graded on the same development filings. The more are tried, the more
   likely it is that one looks good by chance, so a small lead means little.
 
+## Fourth result: Claude with everything (2026-12-29)
+
+Claude Opus 4.6 read 429 of the 502 large-company filings with full context, from September 2, 2025 to
+May 4, 2026. All readers below are graded on those 429, on the part we could trade.
+
+| Reader | Accuracy | Per filing, before costs | Per filing, after costs |
+|---|---|---|---|
+| No-AI model, article only | 51.5% ± 5.4 | +0.12% ± 0.27 | -0.08% ± 0.27 |
+| Claude, article only | 48.7% ± 3.5 | -0.01% ± 0.25 | -0.15% ± 0.25 |
+| Claude, everything | 53.1% ± 4.2 | +0.01% ± 0.26 | -0.14% ± 0.26 |
+
+- **Claude does not pass the bar on these filings.** It is below 55%, not clearly better than the no-AI
+  model (+1.6 ± 7.3) or than itself with the article only (+4.4 ± 5.5), and earns nothing before costs.
+- **By the rule below the idea is not settled,** because the margin still includes 55%.
+- Claude was seldom sure. It answered exactly 50% on 114 filings, which counts as half right and no trade.
+  Where it picked a side it was right 54.3% (± 5.8) of the time.
+- **The test was stopped early, after seeing results.** The user decided to go back to the free model. On
+  the 73 filings left Claude would need about 66% to reach 55% overall. Small companies were not tested.
+- The no-AI model has no edge either. On all 502 filings it made +0.10% (± 0.31) a filing after costs from
+  September to December 2025, and -0.15% (± 0.37) from January to June 2026. The five best filings added 58
+  points to the sum and the five worst took away 48, so a few big moves decide the outcome.
+- A flaw was fixed on the way: an answer of exactly 50% was charged trading costs, though it is no trade.
+  Accuracy was not affected.
+- It took 150 calls, 1.28 million tokens in and 288,000 out.
+
+## Now: improve the free model
+
+Choose every change on the filings from 2020 to August 2025 only. Then check the one chosen setup once on
+the development filings, which have already been used for eleven versions. July to December 2026 stays
+untouched for the final test.
+
+1. **Trade only when the model is confident,** and measure whether surer calls do better.
+2. **Predict the size of the move too,** and skip moves too small to cover the costs.
+3. **Add earnings surprise:** results compared with what analysts expected. This needs a data source.
+
+Hourly prices go back only two years, so steps 1 and 2 are tuned mostly on the whole reaction. That is not
+the part we could trade, and a gain there may not carry over.
+
 ## Revised plan (2026-12-29)
 
 Written after the article-only result and before any test with context. Where an older section
@@ -127,18 +166,18 @@ differs, this one counts.
 6. **Large companies first.** They decide the main score. Small companies follow, see below.
 7. **The final test is for one chosen setup,** and only if it passes the bar in point 2.
 
-### How Claude is tested with everything (built, not run)
+### How Claude is tested with everything
 
-`moonyz-research everything` only estimates the cost. `--calls N` runs it. See `claude_context.py`.
+`moonyz-research everything` estimates the cost and grades the saved answers. `--calls N` asks Claude more. See `claude_context.py`.
 
-- Claude sees the article, the company (moves, four earlier filings and their reactions, short interest,
-  news tone), the market, rates and oil, the newspaper indexes, and the world events of three days.
+- Claude sees the article, the company (moves, four earlier filings and their reactions, short interest),
+  the market, rates and oil, the newspaper indexes, and the world events of three days.
 - It also sees the first price after the news, and is asked only for the move from there to the next open.
 - Only filings with the same last close are read together. Otherwise the market context of a later
   filing could give away how an earlier one turned out. This takes more calls.
 - What analysts expected is not included. Neither are Federal Reserve statements, except through rates.
-- Sentiment comes from news tone, not from asking investors: GDELT for each company, and the
-  San Francisco Fed's index for the economy.
+- Sentiment comes from the tone of economic news (San Francisco Fed), not from asking investors. News
+  tone about each company is left out: GDELT refused most requests, and only 14 companies have any.
 
 **The first after-hours price is a clue, not a gain:** it has moved before anyone can trade. For large companies it was
 1.6% from the last close, and another 1.6% was left until the open, in either direction. Trading in the
@@ -147,9 +186,9 @@ after that, before costs.
 
 ### When to drop the idea
 
-The user will drop it once it has been tested sufficiently. **It has not been until Claude has been
-tested with everything together.** A weak result from the no-AI model, or from one kind of context, is
-never enough. After that test, on large companies:
+The user will drop it once it has been tested sufficiently. **That takes a test of
+Claude with everything together,** which is the fourth result above. A weak result from the no-AI
+model, or from one kind of context, is never enough. After that test, on large companies:
 
 - **Drop it** if the whole margin lies below 55% on the main score. An edge big enough to matter is
   then unlikely.

@@ -28,8 +28,9 @@ they are done, and add new ideas here.
   way a stock will move. Test whether Claude calls the reaction by the next market open better when it
   also sees investor expectations, market trends and world events (wars, politics, central banks). Use
   only news from after the model's training data ends: since September 2025 for Opus 4.6. Test the
-  kinds of context together as well as apart. Follow the revised plan in
-  [research/DIRECTION.md](research/DIRECTION.md): the free no-AI test comes before more Claude calls.
+  kinds of context together as well as apart. *On 2026-12-29 Claude with everything did not pass the bar,
+  so the free no-AI model comes first.* Follow "Now: improve the free model" in
+  [research/DIRECTION.md](research/DIRECTION.md), and make no more Claude calls for this without asking.
 
 ## Commands
 
@@ -51,7 +52,7 @@ These touch real services or the user's private data, so run them only when aske
 - `moonyz login`, `start`, `kill`, `stop`, `resume`, `reset-halt`
 - `moonyz-research backtest`: fetches SEC filings and makes several Claude calls
 - `moonyz-research download`: fetches thousands of SEC filings, for hours. Never run two at once
-- `moonyz-research everything`: only estimates; with `--calls N` it makes N Claude calls
+- `moonyz-research everything`: estimates and grades saved answers; with `--calls N` it makes N Claude calls
 - `moonyz-research mood`: slow downloads from FINRA, Wikipedia and GDELT; no Claude, no orders
 - `moonyz-research world` and `context`: fetch market data and newspaper indexes; no Claude, no orders
 - `moonyz-research direction`: makes up to 80 Claude calls; none with `--calls 0`

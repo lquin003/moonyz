@@ -1,18 +1,23 @@
-"""Draws the results of the context test with seaborn, from what `context` saved."""
+"""Draws the results with seaborn, from what `context` and `everything` saved."""
+from datetime import datetime
+from itertools import accumulate
 from pathlib import Path
 
 import seaborn as sns
 from matplotlib.axes import Axes
+from matplotlib.dates import DateFormatter, MonthLocator
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 
 from moonyz.config import REPO
 
+from . import claude_context, context_lab
 from .history import _load, research_folder
 from .textmodel import SHRINK
 
 NO_AI, CLAUDE = "No-AI model", "Claude (article only)"
 COLORS = {NO_AI: "#257de0", CLAUDE: "#f47230"}  # a pair that colorblind readers can tell apart
+CLAUDE_ALL = "Claude (everything)"
 CHARTS = REPO / "research" / "visualizations"
 INK, QUIET, GRID = "#191919", "#666666", "#e4e4e4"
 TARGET = 55  # percent; the bar set in DIRECTION.md
@@ -155,5 +160,135 @@ def draw(folder: Path, target: Path = CHARTS) -> list[Path]:
     target.mkdir(exist_ok=True)
     paths = [target / f"{name}.png" for name in ("accuracy", "after-costs", "gain-from-context")]
     for path, figure in zip(paths, (accuracy, profit, gain), strict=True):
+        figure.savefig(path, dpi=150, facecolor="white")
+    return paths
+
+
+# The charts of Claude with everything. The names are those that claude_context.grade saves.
+READERS = {"article": (NO_AI, "No-AI model, article only"),
+           "Claude, article": (CLAUDE, "Claude, article only"),
+           "Claude, everything": (CLAUDE_ALL, "Claude, everything")}
+THREE = COLORS | {CLAUDE_ALL: "#1f9e77"}
+CLAUDE_METHOD = (
+    r"$p$: the chance of beating the market from the first after-hours price to the next open.  "
+    r"$m$: what the stock then did, minus the S&P 500, in percent." "\n"
+    r"No-AI model:  $p = 1/(1+e^{-z})$,  $z = \beta_0 + \sum\beta_i A_i$, a ridge logistic "
+    r"regression on the article text $A$.  Claude is not a regression: it reads and answers with $p$."
+    "\n"
+    r"Accuracy: mean of $1$ if $p-0.5$ and $m$ have the same sign, $0$ if not, $0.5$ if $p=0.5$.  "
+    r"Result: $\mathrm{sign}(p-0.5)\,m - c$, with assumed costs $c=COSTS\%$; nothing if $p=0.5$."
+    "\n"
+    r"95% margin: $1.96\,\sqrt{\frac{G}{G-1}\sum_g(\sum_{i\in g}(y_i-\bar y))^2}\,/\,n$ over "
+    r"$G$ weeks and $n$ filings, because filings of one week share the market's mood.")
+
+
+def _claude_figure(heading: str, note: str, tier: str) -> tuple[Figure, list[Axes]]:
+    """An empty figure with two panels, a heading, and the equations at the bottom."""
+    sns.set_theme(style="whitegrid", rc={
+        "grid.color": GRID, "axes.edgecolor": GRID, "text.color": INK, "axes.labelcolor": QUIET,
+        "xtick.color": QUIET, "ytick.color": INK, "font.size": 10})
+    whole = Figure(figsize=(13, 6.9), layout="constrained")
+    figure, below = whole.subfigures(2, 1, height_ratios=(5.4, 1.5))
+    figure.suptitle(heading, x=0.01, ha="left", fontsize=14, fontweight="bold")
+    figure.supxlabel(note, x=0.01, ha="left", fontsize=9, color=QUIET)
+    costs = 2 * context_lab.load_rubric().costs.side_pct[tier]
+    below.text(0.01, 0.95, CLAUDE_METHOD.replace("COSTS", f"{costs:g}"), fontsize=9.5, color=QUIET,
+               va="top", linespacing=1.8, in_layout=False)
+    return whole, list(figure.subplots(1, 2))
+
+
+def _score_panel(axes: Axes, table: dict, measure: str, title: str, line: float,
+                 digits: int) -> None:
+    """One dot with its 95% margin for each of the three readers."""
+    # The margins, and then the dots.
+    axes.axvline(line, color=QUIET, linewidth=1.2, zorder=1)
+    rows = [(name, THREE[key], table["rows"][reader][measure])
+            for reader, (key, name) in READERS.items()]
+    for name, color, value in rows:
+        axes.errorbar(value["mean"], name, xerr=value["margin"], fmt="none", ecolor=color,
+                      elinewidth=2.5, alpha=0.55, zorder=2)
+    sns.scatterplot(x=[value["mean"] for *_, value in rows], y=[name for name, *_ in rows],
+                    hue=[name for name, *_ in rows], palette={name: color for name, color, _ in rows},
+                    s=110, ax=axes, legend=False, edgecolor="white", linewidth=1.5, zorder=3)
+
+    # The numbers in a column on the right.
+    for name, _, value in rows:
+        axes.text(1.02, name, f"{value['mean']:.{digits}f} ± {value['margin']:.{digits}f}",
+                  va="center", color=INK, transform=axes.get_yaxis_transform())
+    axes.set_title(title, loc="left", fontsize=11)
+    axes.set(ylabel="", ylim=(2.6, -0.6))
+    axes.grid(axis="y", visible=False)
+
+
+def _chances_panel(axes: Axes, filings: list[dict]) -> None:
+    """How often Claude gave each chance, with and without context."""
+    asked = [reader for reader in READERS if reader.startswith("Claude")]
+    names = {reader: READERS[reader][1] for reader in asked}
+    sns.histplot(x=[one["chances"][reader] for reader in asked for one in filings],
+                 hue=[names[reader] for reader in asked for _ in filings],
+                 palette={names[reader]: THREE[READERS[reader][0]] for reader in asked},
+                 binwidth=0.05, binrange=(0.175, 0.825), multiple="dodge", shrink=0.85, ax=axes,
+                 edgecolor="white", alpha=1)
+    axes.axvline(0.5, color=QUIET, linewidth=1.2, zorder=0)
+    axes.get_legend().set(title="", frame_on=False)
+    axes.set_title("How sure Claude was", loc="left", fontsize=11)
+    axes.set(xlabel="Chance of beating the market. The bars at 0.5 hold 0.475 to 0.525", ylabel="Filings")
+    axes.grid(axis="x", visible=False)
+
+
+def _running_panel(axes: Axes, filings: list[dict], tier: str) -> None:
+    """The results after costs, added up from the oldest filing to the newest, one step a day."""
+    result = context_lab._measures(tier)["after costs"]
+    days = [datetime.fromisoformat(one["published"]).date() for one in filings]
+    last_of_day = [place for place, day in enumerate(days) if day not in days[place + 1:]]
+    axes.axhline(0, color=QUIET, linewidth=1.2, zorder=1)
+    for reader, (key, name) in READERS.items():
+        total = list(accumulate(result(one["chances"][reader], one["rest"]) for one in filings))
+        sns.lineplot(x=[days[place] for place in last_of_day],
+                     y=[total[place] for place in last_of_day], color=THREE[key], linewidth=2,
+                     ax=axes, label=name, drawstyle="steps-post", estimator=None, errorbar=None)
+    axes.legend(frameon=False, loc="best")
+    axes.xaxis.set_major_formatter(DateFormatter("%b %Y"))
+    axes.xaxis.set_major_locator(MonthLocator(interval=1 if (days[-1] - days[0]).days < 150 else 2))
+    axes.set_title("Results after costs, added up", loc="left", fontsize=11)
+    axes.set(xlabel="", ylabel="Sum of percent per filing")
+
+
+def draw_claude(folder: Path, target: Path = CHARTS) -> list[Path]:
+    """Save two charts for each tier that Claude has read with everything."""
+    saved = _load(claude_context.results_path(folder))
+    if not saved:
+        return []
+    target.mkdir(exist_ok=True)
+    return [path for tier, table in saved["tables"].items()
+            for path in _draw_tier(tier, table, [one for one in saved["filings"]
+                                                 if one["tier"] == tier], target)]
+
+
+def _draw_tier(tier: str, table: dict, filings: list[dict], target: Path) -> list[Path]:
+    first, last = (datetime.fromisoformat(filings[place]["published"]) for place in (0, -1))
+    which = f"{len(filings)} filings of {tier} companies, {first:%b %Y} to {last:%b %Y}"
+
+    # Whether the direction was right, and what that would have earned.
+    scores, (left, right) = _claude_figure(
+        f"Does context help Claude call the direction? {which}",
+        "Lines show the 95% margin. Solid line: a coin flip, or break-even. Dashed line: the 55% "
+        "needed to pass. All three readers judged the same filings.", tier)
+    _score_panel(left, table, "accuracy", "Accuracy on the part you could trade", 50, 1)
+    left.axvline(TARGET, color=QUIET, linewidth=1.2, linestyle=(0, (4, 3)), zorder=1)
+    left.set_xlabel("Accuracy (%)")
+    _score_panel(right, table, "after costs", "Average result after assumed costs", 0, 2)
+    right.set(xlabel="Percent per filing", yticklabels=[])
+
+    # How sure Claude was, and how the results built up.
+    detail, (left, right) = _claude_figure(
+        f"How the calls went: {which}",
+        "The sums give every filing the same weight, and are not what an account would have earned.",
+        tier)
+    _chances_panel(left, filings)
+    _running_panel(right, filings, tier)
+
+    paths = [target / f"claude-{tier}-{name}.png" for name in ("scores", "calls")]
+    for path, figure in zip(paths, (scores, detail), strict=True):
         figure.savefig(path, dpi=150, facecolor="white")
     return paths

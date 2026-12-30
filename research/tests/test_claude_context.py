@@ -12,12 +12,12 @@ from moonyz.prices import MARKET
 def known(**changes):
     parts = {"series": {"AAPL": context.history(daily(), FLAT), "MSFT": context.history(daily(), FLAT),
                         MARKET: context.history(FLAT, FLAT)},
-             "earlier": {"AAPL": [], "MSFT": []}, "world": {}, "shorts": {}, "news": {}, "events": {}}
+             "earlier": {"AAPL": [], "MSFT": []}, "world": {}, "shorts": {}, "events": {}}
     return claude_context.Known(**(parts | changes))
 
 
-def priced(**changes):
-    return replace(filing(rest=77.77, move=88.88), soon=3.21, minutes=45.0, **changes)
+def priced(key="a", published=EVENING):
+    return replace(filing(published, key, rest=77.77, move=88.88), soon=3.21, minutes=45.0)
 
 
 def test_claude_never_sees_the_outcome(config):
@@ -88,3 +88,28 @@ def test_company_news_stops_when_it_keeps_being_refused(tmp_path, monkeypatch):
 
 def test_the_days_of_the_tests_are_as_expected():
     assert TODAY == date(2026, 3, 10)
+
+
+def test_saved_answers_are_graded_and_drawn(tmp_path):
+    from moonyz_research import charts, context_lab, direction_lab
+    assert charts.draw_claude(tmp_path, tmp_path / "charts") == []
+
+    # Two weeks, and one filing that Claude has not read with everything.
+    develop = [priced(key=key, published=EVENING + timedelta(days=days))
+               for key, days in (("a", 0), ("b", 7), ("unread", 8))]
+    chances = {one.article.id: 0.6 for one in develop}
+    answers = {key: {"chance_up": chance} for key, chance in chances.items()}
+    save = context_lab._save
+    save(context_lab.research_folder(tmp_path) / "direction-context.json",
+         {"chances": {"article": chances}})
+    save(direction_lab.answers_path(tmp_path), answers)
+    save(claude_context.answers_path(tmp_path),
+         {one.article.id: {"chance_up": 0.5} for one in develop[:2]})
+
+    # "Can't tell" is half right and costs nothing.
+    assert "2 filings" in claude_context.grade(tmp_path, develop)
+    saved = json.loads(claude_context.results_path(tmp_path).read_text())
+    assert saved["tables"]["large"]["rows"]["Claude, everything"]["accuracy"]["mean"] == 50
+    assert saved["tables"]["large"]["rows"]["Claude, everything"]["after costs"]["mean"] == 0
+    paths = charts.draw_claude(tmp_path, tmp_path / "charts")
+    assert len(paths) == 2 and all(path.stat().st_size > 1000 for path in paths)

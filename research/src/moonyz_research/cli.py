@@ -104,6 +104,8 @@ def everything(folder: Path, calls: int, tier: str) -> int:
         usage = claude_context.estimate_usage(chosen, known, config.analyst)
         print(f"{usage.filings} filings of {tier} companies in {usage.calls} calls: about "
               f"{usage.tokens_in:,} tokens in and {usage.tokens_out:,} out. Nothing was asked.")
+        if claude_context.answers_path(folder).exists():
+            print(claude_context.grade(folder, chosen))
         return 0
     problems = claude_context.ask_all(folder, chosen, known, config, load_env(), calls)
     print("\n".join([claude_context.grade(folder, chosen), *problems, *missing]))
@@ -123,7 +125,7 @@ def download_mood(folder: Path) -> int:
 
 def draw_charts(folder: Path) -> int:
     from . import charts  # seaborn takes seconds to load, and no other command needs it
-    print("\n".join(map(str, charts.draw(folder))))
+    print("\n".join(map(str, [*charts.draw(folder), *charts.draw_claude(folder)])))
     return 0
 
 
@@ -142,7 +144,7 @@ COMMANDS = {
     "context": "test whether context helps the no-AI model predict that reaction (no Claude)",
     "everything": "estimate the cost of Claude with full context; --calls N runs it (uses Claude)",
     "mood": "save news tone, short interest and world events, which `everything` needs (slow)",
-    "charts": "draw the results of `context`",
+    "charts": "draw the results of `context` and `everything`",
     "world": "save daily measures of the market and the world, which `context` needs",
     "download": "save years of SEC filings and daily prices for training (takes hours)"}
 
