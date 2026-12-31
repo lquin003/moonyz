@@ -25,6 +25,7 @@ limits and sends the order.
 |---|---|
 | `sources/` | Fetch and parse each feed |
 | `universe.py` | Match articles to the tickers in `universe.csv` |
+| `condense.py` | Shorten articles and skip routine filings, to save tokens |
 | `analyst.py` | The only Claude call, and the checks on its answer |
 | `risk.py` | Every trading rule, as pure functions |
 | `broker/paper.py` | Simulated fills against real quotes |
@@ -32,6 +33,29 @@ limits and sends the order.
 | `robinhood.py` | Sign-in, and the short list of MCP tools the program may call |
 | `ledger.py` | SQLite record of articles, signals, decisions, orders and fills |
 | `run.py` | The hourly cycle |
+| `rubric.py`, `simulate.py` | Score signals and replay them, as pure functions |
+| `null.py` | Random trades to compare the simulations with, also pure |
+| `prices.py` | Past hourly prices, for scoring and simulating |
+| `review.py`, `dashboard.py`, `dashboard.html` | The recommendations page |
+
+Replays of past news, training data and experimental models are a separate project in
+[`research/`](../research/README.md). It uses the code above, and nothing above uses it.
+
+## What Claude is shown
+
+`condense.py` shortens articles in plain code before Claude reads them. It leaves out the SEC cover
+page, legal wording and contact details, always keeps the first 150 words, and then stops at
+`max_words`. Sentences are never reworded, and quotes are checked against the full article. Filings
+that only cover routine matters, such as shareholder votes, are not sent at all, unless a chief
+executive or finance chief is changing.
+
+Measured on 1,127 past articles, this halves the text. It keeps about 97% of the quotes that Claude
+had based its calls on, and skips filings behind 2 of 495 calls. Those quotes all come from the first
+1,500 words, so this says nothing about news further down.
+
+Odd text is handled where it is read, by rules drawn from 12,195 past filings: attached PDFs stored as
+characters, hidden machine labels and invisible characters are removed. Text that still looks garbled
+is not sent to Claude, and is listed under Problems so that a new rule can be added.
 
 ## The hourly cycle
 
@@ -40,10 +64,10 @@ At :35 every hour, day and night:
 1. Resolve unfinished orders, then check exits (market hours only). This comes first so a broken
    feed cannot delay a stop-loss.
 2. Pull the feeds. New articles about an allowed ticker get their full text.
-3. Make **at most one** Claude call, covering up to 10 articles of 1,500 words. No relevant news
+3. Make **at most one** Claude call, covering up to 10 articles of 900 words. No relevant news
    means no call. Extra articles wait for the next hour.
-4. Check exits again, then consider buys (market hours only). Overnight signals wait for the open
-   and face current prices.
+4. Check exits again, then consider buys (market hours only, but see below). Overnight signals wait
+   for the open and face current prices.
 5. Write the report.
 
 If the computer was asleep, the next run picks up what is still in the feeds. PR Newswire lists only
@@ -64,6 +88,25 @@ Set in `config.toml` for a $500 account:
 - **Skipped:** news over 24 hours old, unless it came out after the last close; stale quotes; wide
   spreads; prices under $3; halted stocks.
 
+## After hours
+
+Simulated trades may be opened from 7:00 to the open and for four hours after the close. All the
+limits above apply, and also:
+
+    expected return = (2q - 1) * typical move       must be larger than
+    costs           = spread + 2 * slippage         and borrowing, for a short
+
+- **`q` is the corrected confidence:** `ln(q / (1 - q)) = worth * ln(p / (1 - p))`, with `p` the confidence
+  that Claude gave. `worth` is measured by `moonyz-research worth`.
+- **Measured on 2026-12-29: worth 0,** so the expected return is 0 and nothing is traded. 232 calls by Opus 4.6
+  with the bot's prompt, from before July 2026, were right 50.0% (± 4.9) of the time from the first
+  after-hours price to the open, and lost 0.21% (± 0.48) each before costs. The bot itself uses another model.
+- **Closed after the next open,** because that is the move that was measured. Nothing is closed before it,
+  so a stop-loss does not work overnight.
+- **A refused signal is kept** and considered again at the open, by the usual rules.
+- **Real orders are refused.** Robinhood takes fractional shares only in regular hours, and most large
+  companies cost more than one position. Whole shares would need limit orders, which are not built.
+
 ## Betting on falling prices
 
 Real short selling needs a margin account with at least $2,000 at Robinhood, and Robinhood's agent
@@ -74,6 +117,29 @@ documentation describes only long orders.
 - **Both modes** can buy an unleveraged inverse ETF (SH, PSQ or RWM) when at least five companies
   have confident bad news within 24 hours and good news is at most half as common.
 - **The live broker** refuses shorts, and refuses to sell more than is held.
+
+## Recommendations and simulation
+
+`moonyz review` turns signals into scored recommendations and replays them several ways. It is separate
+from trading: it reads the ledger, never writes to it, and has no access to a broker.
+
+1. **Score.** `rubric.py` gives each signal 0 to 100 points from its confidence, kind of news, source,
+   freshness, and how much of the move has already happened. The same signal and prices always give
+   the same score. Claude's own answer can vary, so it is saved once and reused.
+2. **Simulate.** `simulate.py` trades the scores under a moderate, an aggressive and an ultra
+   aggressive profile, each with $50,000 of simulated cash. The bot's own paper account is separate.
+   Entries are at the next hourly open and exits at an hourly close.
+3. **Compare with luck.** `null.py` swaps every trade for a random ticker of the same tier, keeping
+   the dollars, direction, entry time and holding time, and repeats that 10,000 times with a fixed
+   seed. A second version also picks random days.
+4. **Show.** `dashboard.py` writes `dashboard.html` to the private folder.
+
+Weights and profiles are in `rubric.toml`. The weights were set by judgement before any
+results were seen. The profiles were replaced once afterwards, because the conservative one never traded.
+Changing them to improve a replay of a few dozen signals would only fit noise.
+
+Prices come from Yahoo's unofficial chart service, which may stop working. Only ticker symbols are
+sent.
 
 ## Threats and failures
 
@@ -95,7 +161,9 @@ documentation describes only long orders.
 
 - **Paper trading tests the system, not the strategy.** If trades averaged +1% with an 8% standard
   deviation, showing it reliably (80% power, 5% two-sided) would take about 500 independent trades.
-- **There is no backtest.** Claude may already know how past news turned out.
+- **The replay is not proof either.** The `backtest` in `research/` covers about a month, mostly SEC filings, and
+  uses hourly prices with assumed costs. It is only fair for news from after the model's training data
+  ends (October 2026 for Sonnet 5.6), or Claude may already know how it turned out.
 - **Stop-losses are checked hourly,** and only while the computer is awake. Robinhood holds stop
   orders for whole shares only, so it cannot guard these small fractional positions. Prices can also jump past
   them, especially in biotech.

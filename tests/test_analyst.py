@@ -1,18 +1,19 @@
 import json
 
 import pytest
-from conftest import answer, article
+from samples import answer, article
 
 from moonyz.analyst import parse_stream, validate
 
 
-@pytest.mark.parametrize("raw,word", [
+@pytest.mark.parametrize("bad_answer,word", [
     (answer("GME"), "candidate"), (answer("MSFT"), "candidate"), (answer(index=5), "article"),
     (answer(index=-1), "article"), (answer(confidence=7), "confidence"),
-    (answer(quote="raised"), "quote"), (answer(quote="this text was never in the article"), "quote"),
+    (answer(quote="raised"), "quote"),
+    (answer(quote="this text was never in the article"), "quote"),
     ({"symbol": "AAPL"}, "AAPL"), ("junk", "?"), (answer(direction="sideways"), "AAPL")])
-def test_bad_signals_are_dropped(raw, word):
-    signals, rejects = validate({"signals": [raw]}, [article()])
+def test_bad_signals_are_dropped(bad_answer, word):
+    signals, rejects = validate({"signals": [bad_answer]}, [article()])
     assert signals == [] and word in rejects[0]
 
 
@@ -24,7 +25,8 @@ def test_good_signal_ignores_quote_marks_and_spacing():
 
 
 def stream(tools=("StructuredOutput",), servers=(), **result):
-    return "\n".join(json.dumps(x) for x in (
+    """What the claude command prints: an opening event and a result."""
+    return "\n".join(json.dumps(event) for event in (
         {"type": "system", "subtype": "init", "tools": tools, "mcp_servers": servers},
         {"type": "result", "is_error": False, "structured_output": {"signals": []}, **result}))
 

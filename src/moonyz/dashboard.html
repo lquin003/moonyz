@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>moonyz trade recommendations</title>
+<style>
+:root { color-scheme: light dark; --page:#f6f6f4; --card:#fff; --ink:#191919; --soft:#666; --line:#e2e2df; --s1:#257de0; --s2:#f47230; --s3:#00b894 }
+@media (prefers-color-scheme: dark) { :root { --page:#111; --card:#191919; --ink:#efefef; --soft:#9c9c9c; --line:#333; --s1:#338ced; --s2:#e76624; --s3:#00a888 } }
+* { box-sizing:border-box }
+body { margin:0; background:var(--page); color:var(--ink); font:15px/1.5 system-ui,sans-serif }
+main { max-width:1320px; margin:auto; padding:24px 16px 64px }
+h1 { font-size:24px; margin:0 } h2 { font-size:18px; margin:32px 0 4px } p { margin:4px 0 12px; max-width:75ch }
+.soft { color:var(--soft) } .small { font-size:13px }
+.row { display:flex; gap:8px; flex-wrap:wrap; margin:16px 0 }
+button { font:inherit; padding:6px 14px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); cursor:pointer }
+button[aria-pressed=true] { border-color:var(--ink); font-weight:600 }
+.tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px }
+.big { font-size:26px; font-weight:600 }
+.scroll { overflow:auto; max-height:720px; background:var(--card); border:1px solid var(--line); border-radius:10px }
+table { border-collapse:collapse; width:100%; font-size:14px }
+th,td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--line); vertical-align:top }
+th { position:sticky; top:0; background:var(--card); color:var(--soft); font-weight:500; white-space:nowrap } tr:last-child td { border-bottom:0 }
+.num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap }
+.news { min-width:280px } td:first-child { white-space:nowrap } a { color:inherit }
+.key { display:inline-block; width:16px; height:3px; border-radius:2px; vertical-align:middle; margin-right:6px }
+svg { display:block; width:100%; height:auto } svg text { fill:var(--soft); font-size:12px }
+#tip { position:fixed; pointer-events:none; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:13px; display:none }
+details { margin-top:32px } summary { cursor:pointer; font-weight:600 }
+</style>
+<main>
+<h1>Trade recommendations</h1>
+<div class="soft small" id="made"></div>
+<div class="row" id="pick"></div>
+<div id="body"></div>
+</main>
+<div id="tip"></div>
+<script>
+const DATA = __DATA__;
+const RUBRIC = DATA.rubric;
+const COLORS = {moderate: "var(--s1)", aggressive: "var(--s2)", ultra: "var(--s3)", calls: "var(--ink)"};
+const FULL_NAMES = {ultra: "Ultra aggressive", calls: "Every call"};
+const NOT_OPEN_YET = "waiting for the market to open";
+const tooltip = document.getElementById("tip");
+
+// ---------- Writing numbers and names ----------
+
+const title = name => FULL_NAMES[name] ?? name[0].toUpperCase() + name.slice(1);
+const dollars = (amount, decimals) => "$" + Math.abs(amount).toLocaleString("en-US",
+  {minimumFractionDigits: decimals, maximumFractionDigits: decimals});
+const price = amount => dollars(amount, 2);
+const gain = amount => (Math.round(amount) < 0 ? "−" : "+") + dollars(amount, 0);
+function percent(value) {
+  const sign = value > 0 ? "+" : value < 0 ? "−" : "";
+  return sign + Math.abs(value).toFixed(1) + "%";
+}
+
+// ---------- Building the page ----------
+
+function setAttributes(element, attributes) {
+  for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+}
+// Text always goes in as text, never as HTML: headlines come from strangers.
+function html(tag, attributes = {}, ...children) {
+  const element = document.createElement(tag);
+  setAttributes(element, attributes);
+  element.append(...children.flat().filter(child => child !== null && child !== undefined));
+  return element;
+}
+function shape(tag, attributes, text) {
+  const element = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  setAttributes(element, attributes);
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+
+// `columns` holds a heading and an optional style for each column.
+function table(columns, rows, textIfEmpty) {
+  if (!rows.length) return card({class: "card soft"}, textIfEmpty);
+  const cell = (tag, content, column) => html(tag, {class: columns[column][1] || ""}, content);
+  const headings = columns.map(([heading], column) => cell("th", heading, column));
+  const body = rows.map(row => html("tr", {}, row.map((content, column) => cell("td", content, column))));
+  return html("div", {class: "scroll"},
+    html("table", {}, html("thead", {}, html("tr", {}, headings)), html("tbody", {}, body)));
+}
+const card = (attributes, ...children) => html("div", {class: "card", ...attributes}, ...children);
+const small = text => html("div", {class: "soft small"}, text);
+const heading = (...content) => html("h2", {}, ...content);
+const explanation = text => html("p", {class: "soft"}, text);
+const colorKey = name => html("span", {class: "key", style: "background:" + COLORS[name]});
+
+// ---------- The box that follows the pointer ----------
+
+function showTooltip(left, top, width, ...content) {
+  tooltip.replaceChildren(...content);
+  tooltip.style.display = "block";
+  tooltip.style.left = Math.min(left + 14, innerWidth - width) + "px";
+  tooltip.style.top = top + 14 + "px";
+}
+function hideTooltip() { tooltip.style.display = "none"; }
+
+// ---------- Chart: account value by day ----------
+
+// The account's value on each day. Days without a record keep the value of the day before.
+function dailyValues(equity, days, startingCash) {
+  const recorded = Object.fromEntries(equity);
+  let latest = startingCash;
+  return days.map(day => latest = recorded[day] ?? latest);
+}
+
+// The lowest and highest value to draw, with some space around them.
+function rangeAround(values, share, smallestSpace) {
+  const lowest = Math.min(...values), highest = Math.max(...values);
+  const space = Math.max(smallestSpace, (highest - lowest) * share);
+  return [lowest - space, highest + space];
+}
+
+function valueChart(accounts, startingCash) {
+  // Gather every day on which any account has a value.
+  const names = Object.keys(accounts);
+  const days = [...new Set(names.flatMap(name => accounts[name].equity.map(([day]) => day)))].sort();
+  if (days.length < 2) return card({class: "card soft"}, "The chart appears after two trading days with a simulated trade.");
+  const values = Object.fromEntries(names.map(name => [name, dailyValues(accounts[name].equity, days, startingCash)]));
+
+  // Turn days and dollars into positions on the drawing.
+  const width = 1000, height = 260, left = 70, right = 130, top = 14, bottom = 28;
+  const [lowest, highest] = rangeAround([startingCash, ...Object.values(values).flat()], .1, 1);
+  const xOfDay = index => left + index * (width - left - right) / (days.length - 1);
+  const yOfValue = value => top + (highest - value) * (height - top - bottom) / (highest - lowest);
+  const drawing = shape("svg", {viewBox: `0 0 ${width} ${height}`, role: "img", "aria-label": "Simulated account value by day"});
+  const horizontalLine = (value, style) => shape("line",
+    {x1: left, x2: width - right, y1: yOfValue(value), y2: yOfValue(value), ...style});
+
+  // Four grid lines with amounts, and a dashed line at the starting value.
+  for (const line of [0, 1, 2, 3]) {
+    const value = lowest + (highest - lowest) * line / 3;
+    drawing.append(horizontalLine(value, {stroke: "var(--line)"}),
+      shape("text", {x: left - 8, y: yOfValue(value) + 4, "text-anchor": "end"}, dollars(value, 0)));
+  }
+  drawing.append(horizontalLine(startingCash, {stroke: "var(--soft)", "stroke-dasharray": "3 4"}));
+
+  // About eight dates along the bottom.
+  const daysPerLabel = Math.ceil(days.length / 8);
+  days.forEach((day, index) => {
+    if (index % daysPerLabel === 0) drawing.append(shape("text", {x: xOfDay(index), y: height - 6, "text-anchor": "middle"}, day.slice(5)));
+  });
+
+  // One line per account, each named at its right end. Names that would overlap move down.
+  for (const name of names) drawing.append(shape("polyline", {
+    points: values[name].map((value, index) => xOfDay(index) + "," + yOfValue(value)).join(" "),
+    fill: "none", stroke: COLORS[name], "stroke-width": 2, "stroke-linejoin": "round"}));
+  const labels = names.map(name => ({name, y: yOfValue(values[name].at(-1))})).sort((one, other) => one.y - other.y);
+  labels.slice(1).forEach((label, index) => { label.y = Math.max(label.y, labels[index].y + 16); });
+  for (const label of labels) drawing.append(shape("text", {x: width - right + 8, y: label.y + 4}, title(label.name)));
+
+  addDayPointer(drawing, {width, left, right, top, bottom: height - bottom}, days, xOfDay, names, values);
+  const legend = names.map(name => html("span", {style: "margin-right:16px"}, colorKey(name), title(name)));
+  return card({}, html("div", {class: "small"}, legend), drawing);
+}
+
+// A vertical line at the day under the pointer, with every account's value on that day.
+function addDayPointer(drawing, area, days, xOfDay, names, values) {
+  const pointerLine = shape("line", {y1: area.top, y2: area.bottom, stroke: "var(--soft)", visibility: "hidden"});
+  drawing.append(pointerLine);
+  drawing.addEventListener("pointermove", event => {
+    // Find the nearest day.
+    const box = drawing.getBoundingClientRect();
+    const pointerX = (event.clientX - box.left) * area.width / box.width;
+    const nearest = Math.round((pointerX - area.left) * (days.length - 1) / (area.width - area.left - area.right));
+    const index = Math.max(0, Math.min(days.length - 1, nearest));
+
+    // Move the line there and show the values.
+    setAttributes(pointerLine, {x1: xOfDay(index), x2: xOfDay(index), visibility: "visible"});
+    const lines = names.map(name => html("div", {}, colorKey(name), html("b", {}, price(values[name][index])), " " + title(name)));
+    showTooltip(event.clientX, event.clientY, 190, html("div", {class: "soft"}, days[index]), ...lines);
+  });
+  drawing.addEventListener("pointerleave", () => { hideTooltip(); pointerLine.setAttribute("visibility", "hidden"); });
+}
+
+// ---------- Chart: each approach against random picks ----------
+
+// One row per approach: the range luck covers, its middle, and where the real picks landed.
+function luckChart(tests, names) {
+  const shown = names.filter(name => tests[name].null);
+  if (!shown.length) return card({class: "card soft"}, "The comparison appears after the first simulated trade.");
+
+  // Turn profits into positions on the drawing.
+  const width = 1000, left = 140, right = 60, top = 10, rowHeight = 46, height = top + shown.length * rowHeight + 30;
+  const amounts = shown.flatMap(name => {
+    const {low, high, actual} = tests[name].null.same_days;
+    return [low, high, actual];
+  });
+  const [lowest, highest] = rangeAround([0, ...amounts], .06, 1);
+  const xOfProfit = profit => left + (profit - lowest) * (width - left - right) / (highest - lowest);
+  const drawing = shape("svg", {viewBox: `0 0 ${width} ${height}`, role: "img", "aria-label": "Profit of each approach against the range of random picks; the table below has the same numbers"});
+
+  // Vertical grid lines at round amounts, at most about nine of them.
+  const step = [100, 250, 500, 1000, 2500, 5000, 10000, 25000].find(size => (highest - lowest) / size <= 9) || 50000;
+  for (let profit = Math.ceil(lowest / step) * step; profit <= highest; profit += step) drawing.append(
+    shape("line", {x1: xOfProfit(profit), x2: xOfProfit(profit), y1: top, y2: height - 26, stroke: profit === 0 ? "var(--soft)" : "var(--line)"}),
+    shape("text", {x: xOfProfit(profit), y: height - 8, "text-anchor": "middle"}, profit === 0 ? "$0" : gain(profit)));
+
+  shown.forEach((name, index) => {
+    const middle = top + rowHeight * (index + .5);
+    drawing.append(luckRow(name, tests[name].null.same_days, middle, {width, left, rowHeight}, xOfProfit));
+  });
+  return card({}, html("div", {class: "small"}, "Dot: this approach. Bar: where 90% of random runs ended. Line in the bar: the middle random run."), drawing);
+}
+
+function luckRow(name, luck, middle, size, xOfProfit) {
+  // An invisible background makes the whole row react to the pointer.
+  const row = shape("g", {tabindex: 0});
+  row.append(shape("rect", {x: 0, y: middle - size.rowHeight / 2, width: size.width, height: size.rowHeight, fill: "transparent"}),
+    shape("text", {x: size.left - 12, y: middle + 4, "text-anchor": "end"}, title(name)),
+    shape("rect", {x: xOfProfit(luck.low), y: middle - 7, width: xOfProfit(luck.high) - xOfProfit(luck.low), height: 14, rx: 4, fill: "var(--soft)", opacity: .3}),
+    shape("line", {x1: xOfProfit(luck.median), x2: xOfProfit(luck.median), y1: middle - 10, y2: middle + 10, stroke: "var(--soft)", "stroke-width": 2}),
+    shape("circle", {cx: xOfProfit(luck.actual), cy: middle, r: 7, fill: COLORS[name], stroke: "var(--card)", "stroke-width": 2}));
+
+  // The numbers appear for the pointer and for the keyboard.
+  const show = (pageLeft, pageTop) => showTooltip(pageLeft, pageTop, 360,
+    html("div", {}, html("b", {}, gain(luck.actual)), " " + title(name)),
+    html("div", {class: "soft"}, `Random middle ${gain(luck.median)}, 90% between ${gain(luck.low)} and ${gain(luck.high)}`));
+  row.addEventListener("pointermove", event => show(event.clientX, event.clientY));
+  row.addEventListener("pointerleave", hideTooltip);
+  row.addEventListener("focus", () => {
+    const box = row.getBoundingClientRect();
+    show(box.left + box.width / 2, box.top + box.height / 2);
+  });
+  row.addEventListener("blur", hideTooltip);
+  return row;
+}
+
+// ---------- The recommendations ----------
+
+// What one approach does with a recommendation, or why it passes.
+function verdict(rec, name) {
+  const plan = rec.plan[name];
+  if (plan.skipped && plan.skipped !== NOT_OPEN_YET) return html("div", {class: "small"}, "✕ No: " + plan.skipped);
+  return html("div", {class: "small"}, html("b", {}, rec.direction === "up" ? "✓ Buy" : "✓ Short (simulated)"),
+    html("div", {}, `target ${percent(plan.target)}, stop −${plan.stop}%`),
+    html("div", {}, `up to ${plan.days} trading days`),
+    plan.skipped ? small(plan.skipped) : null);
+}
+// Only normal web addresses become links.
+function headline(rec) {
+  if (!/^https:\/\//.test(rec.url)) return rec.title;
+  return html("a", {href: rec.url, target: "_blank", rel: "noopener noreferrer"}, rec.title);
+}
+function resultSoFar(outcome, expectedDays) {
+  if (!outcome) return "–";
+  return [percent(outcome.move), small(`${percent(outcome.excess)} vs. market`),
+    small(outcome.complete ? "finished" : `day ${outcome.days} of ${expectedDays}`)];
+}
+function recommendationRow(rec, names) {
+  const direction = {up: "▲ Up", down: "▼ Down", neutral: "Neutral"}[rec.direction];
+  const parts = Object.entries(rec.points).map(([part, points]) => `${part} ${points}`).join(", ");
+  return [
+    [html("b", {}, rec.symbol), html("div", {}, direction), rec.price ? small(price(rec.price)) : null, rec.entry ? small(rec.entry) : null],
+    html("span", {title: parts}, rec.blocked ? "–" : rec.score.toFixed(0)),
+    Math.round(rec.confidence * 100) + "%",
+    [title(rec.risk), small(`moves ${rec.vol.toFixed(1)}% a day`)],
+    rec.days + (rec.days === 1 ? " trading day" : " trading days"),
+    ...names.map(name => verdict(rec, name)),
+    resultSoFar(rec.outcome, rec.days),
+    [headline(rec), small(`${title(rec.event)}, ${rec.published} New York`), html("div", {class: "small"}, rec.reason)]];
+}
+
+// ---------- The sections of the page ----------
+
+const hitCount = hits => hits.n ? `${hits.hits} of ${hits.n}` : "none yet";
+const hitRange = hits => hits.n ? `${Math.round(hits.low * 100)}–${Math.round(hits.high * 100)}%` : "–";
+
+function summary(set, names) {
+  const accountCards = names.map(name => {
+    const account = set.accounts[name];
+    const change = `${gain(account.value - set.start)} from ${price(set.start)}`;
+    return card({}, html("div", {}, colorKey(name), title(name)), html("div", {class: "big"}, price(account.value)),
+      small(`${change}. ${account.closed} closed, ${account.wins} won, ${account.open} open`));
+  });
+  const hitText = set.all.n ? `Plausible true rate: ${hitRange(set.all)}. ${set.all.unfinished} still running` : "No recommendation has traded yet";
+  return [html("div", {class: "tiles"}, accountCards,
+    card({}, html("div", {}, "Beat the market"), html("div", {class: "big"}, hitCount(set.all)), small(hitText)),
+    card({}, html("div", {}, "Signals"), html("div", {class: "big"}, String(set.recs.length)), small(`from ${set.articles} articles`)))];
+}
+
+function recommendations(set, names, setName) {
+  const textIfEmpty = setName === "paper" ? "No signals yet. They appear once an hourly run finds current news about a ticker on the list." : "No signals in this set yet.";
+  return [heading("Recommendations"),
+    explanation("Newest first. Confidence is the reader's own estimate and has not been shown to be accurate. Expected time is an estimate, capped by the rubric; no date is a promise of profit."),
+    table([["Trade"], ["Score", "num"], ["Confidence", "num"], ["Risk"], ["Expected time"], ...names.map(name => [title(name)]), ["Result so far", "num"], ["News", "news"]],
+      set.recs.map(rec => recommendationRow(rec, names)), textIfEmpty)];
+}
+
+function sideBySide(set) {
+  return [heading("The approaches side by side"),
+    explanation("The same recommendations, traded by different sets of rules from the same starting cash. Costs are assumed. The dashed line is the starting value."),
+    valueChart(set.accounts, set.start)];
+}
+
+function randomPicks(set, names) {
+  // Every call is compared in the same way as the approaches.
+  const tests = {...set.accounts, calls: set.calls}, all = [...names, "calls"];
+  const runs = RUBRIC.null.runs.toLocaleString("en-US");
+  const row = (name, version, label) => {
+    const luck = tests[name].null[version];
+    return [title(name), label, gain(luck.actual), gain(luck.median), `${gain(luck.low)} to ${gain(luck.high)}`, Math.round(luck.beaten * 100) + "%", luck.p.toFixed(2)];
+  };
+  const rows = all.filter(name => tests[name].null).flatMap(name =>
+    [row(name, "same_days", "Same times"), row(name, "any_day", "Random days too")]);
+  return [heading("Better than random picks?"),
+    explanation(`Each trade is swapped for a random ticker of the same size class, with the same dollars, direction, entry time and holding time, ${runs} times over. The second version also picks random days. To suggest skill, an approach should beat at least 95% of random runs. "Every call" puts $10,000 on each of the ${set.calls.n} calls with a direction, ignoring scores and limits, so it has the most trades and is the main test.`),
+    luckChart(tests, all), html("div", {style: "height:12px"}),
+    table([["Approach"], ["Random picks"], ["Profit", "num"], ["Middle random run", "num"], ["90% of random runs", "num"], ["Random runs beaten", "num"], ["Chance luck does as well", "num"]],
+      rows, "No trades to compare.")];
+}
+
+function tradeList(set, name) {
+  const rows = set.accounts[name].trades.map(trade => [
+    trade.symbol, title(trade.side), price(trade.usd), trade.score.toFixed(0), trade.opened, trade.closed || "–",
+    price(trade.entry), price(trade.exit), percent(trade.change), gain(trade.profit), title(trade.why)]);
+  return [heading(colorKey(name), title(name) + " trades"),
+    table([["Ticker"], ["Side"], ["Size", "num"], ["Score", "num"], ["Opened"], ["Closed"], ["In", "num"], ["Out", "num"], ["Change", "num"], ["Profit", "num"], ["Exit"]], rows, "No trades.")];
+}
+
+function scoreCheck(set) {
+  const groups = [...set.buckets.map(bucket => [`${bucket.from} to ${bucket.to}`, bucket]), ["All", set.all]];
+  return [heading("Does a higher score mean a better call?"),
+    explanation("A hit is a move in the predicted direction that beat SPY over the same time, before costs. A coin flip would be near 50%. If the plausible range includes 50%, the rubric has not shown any skill."),
+    table([["Score"], ["Beat the market", "num"], ["Plausible true rate", "num"], ["Average vs. market", "num"]],
+      groups.map(([label, hits]) => [label, hitCount(hits), hitRange(hits), hits.n ? percent(hits.excess) : "–"]), "")];
+}
+
+function scoreExplanation() {
+  const parts = {confidence: "Claude's stated confidence", event: "how much this kind of news usually matters",
+    source: "how hard the source is to fake or spin", freshness: "how little market time has passed",
+    room: "how little of the move has already happened"};
+  const items = Object.entries(parts).map(([part, meaning]) => html("li", {}, `${RUBRIC.weights[part]} points: ${meaning}`));
+  return [html("details", {}, html("summary", {}, `How the score works (rubric version ${RUBRIC.version})`), html("ul", {}, items),
+    html("p", {}, "The weights were set by judgement before any results were seen. The approaches were changed once after the first replay, because the most careful one never traded. Hover over a score to see its parts."))];
+}
+
+function problems() {
+  if (!DATA.problems.length) return [""];
+  return [html("div", {}, heading("Problems"), html("ul", {}, DATA.problems.map(problem => html("li", {}, problem))))];
+}
+
+// ---------- Putting it together ----------
+
+function render(setName) {
+  const set = DATA.sets[setName], names = Object.keys(set.accounts);
+  document.querySelectorAll("#pick button").forEach(button => button.setAttribute("aria-pressed", button.dataset.set === setName));
+  document.getElementById("body").replaceChildren(
+    ...summary(set, names), ...recommendations(set, names, setName), ...sideBySide(set), ...randomPicks(set, names),
+    ...names.flatMap(name => tradeList(set, name)), ...scoreCheck(set), ...scoreExplanation(), ...problems());
+}
+
+// One button per set of signals.
+const setNames = Object.keys(DATA.sets);
+document.getElementById("made").textContent = `Simulated money only. Updated ${DATA.made} New York. Not financial advice.`;
+document.getElementById("pick").append(...setNames.map(setName => {
+  const button = html("button", {"data-set": setName}, DATA.sets[setName].label);
+  button.onclick = () => render(setName);
+  return button;
+}));
+
+// Start with the bot's own signals, or with the largest replay while it has none.
+const count = setName => DATA.sets[setName].recs.length;
+const largest = setNames.reduce((best, setName) => count(best) >= count(setName) ? best : setName);
+render(count("paper") ? setNames[0] : largest);
+</script>
+</html>

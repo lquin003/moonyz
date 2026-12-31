@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 
 import pytest
-from conftest import article
+from samples import article
 
 from moonyz.models import Article
 from moonyz.sources import edgar, fda
@@ -20,17 +20,17 @@ def news(title, body="", source="wires"):
                    published=datetime(2026, 12, 22, tzinfo=UTC))
 
 
-@pytest.mark.parametrize("a,expected", [
+@pytest.mark.parametrize("item,expected", [
     (news("Pfizer reports results"), ("PFE",)),
     (news("Something", "(NYSE: PFE) said"), ("PFE",)),
     (news("Something", "(NYSE: GME) said"), ()),
     (news("Target audience grows"), ()),
-    (news("ServiceNow, Inc. (NOW) Investors Have Opportunity to Lead Securities Fraud Class Action"),
-     ()),
+    (news("ServiceNow, Inc. (NOW) Investors Have Opportunity to Lead Securities Fraud "
+          "Class Action"), ()),
     (news("FDA drafts guidance", source="fda"), ("XBI", "IBB", "XLV")),
     (news("FDA approves drug", "x " * 900 + "granted to Pfizer Inc.", source="fda"), ("PFE",))])
-def test_matching(a, expected):
-    assert candidates(a) == expected
+def test_matching(item, expected):
+    assert candidates(item) == expected
 
 
 def test_edgar_matches_by_cik_not_name():
@@ -42,10 +42,10 @@ def test_edgar_matches_by_cik_not_name():
 
 
 def test_edgar_text_puts_the_press_release_first():
-    raw = ("<DOCUMENT><TYPE>8-K\n<TEXT><p>cover</p></TEXT></DOCUMENT>"
+    submission = ("<DOCUMENT><TYPE>8-K\n<TEXT><p>cover</p></TEXT></DOCUMENT>"
            "<DOCUMENT><TYPE>EX-99.1\n<TEXT><p>news</p></TEXT></DOCUMENT>"
            "<DOCUMENT><TYPE>GRAPHIC\n<TEXT>zzz</TEXT></DOCUMENT>")
-    assert edgar.filing_text(raw) == "news cover"
+    assert edgar.filing_text(submission) == "news cover"
 
 
 def test_edgar_needs_a_contact():
@@ -71,5 +71,6 @@ def test_parsing():
 
 
 def test_no_leveraged_funds_in_universe():
-    assert {s for s, x in universe().items() if x.tier == "inverse"} == {"SH", "PSQ", "RWM"}
+    inverse = {symbol for symbol, listing in universe().items() if listing.tier == "inverse"}
+    assert inverse == {"SH", "PSQ", "RWM"}
     assert article().symbols[0] in universe()

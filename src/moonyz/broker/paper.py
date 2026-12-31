@@ -28,37 +28,45 @@ class PaperBroker:
 
     def account(self, quotes: dict[str, Quote], now: datetime) -> Account:
         """The long book only. Paper shorts are reported separately and never touch cash."""
+        # Replay every fill to find the cash, and how much of it has settled.
         cash = settled = self.settings.starting_cash
         today = now.astimezone(NY).date()
-        for f in self.ledger.fills(self.mode):
-            if f["side"] == "buy":
-                cash -= f["price"] * f["qty"] + f["fee"]
-                settled -= f["price"] * f["qty"] + f["fee"]
-            elif f["side"] == "sell":
-                proceeds = f["price"] * f["qty"] - f["fee"]
+        for fill in self.ledger.fills(self.mode):
+            if fill["side"] == "buy":
+                cash -= fill["price"] * fill["qty"] + fill["fee"]
+                settled -= fill["price"] * fill["qty"] + fill["fee"]
+            elif fill["side"] == "sell":
+                proceeds = fill["price"] * fill["qty"] - fill["fee"]
                 cash += proceeds
-                if datetime.fromisoformat(f["time"]).astimezone(NY).date() < today:
+                if datetime.fromisoformat(fill["time"]).astimezone(NY).date() < today:
                     settled += proceeds  # sales settle the next trading day
-        longs = [p for p in self.positions() if p.side == "long"]
-        if missing := [p.symbol for p in longs if p.symbol not in quotes]:
+
+        # Add what the open positions could be sold for.
+        longs = [position for position in self.positions() if position.side == "long"]
+        if missing := [held.symbol for held in longs if held.symbol not in quotes]:
             raise BrokerError(f"no quote for held positions: {', '.join(missing)}")
-        value = sum(p.qty * quotes[p.symbol].bid for p in longs)
+        value = sum(held.qty * quotes[held.symbol].bid for held in longs)
         return Account(equity=cash + value, settled_cash=max(settled, 0.0))
 
+    def _borrow_fee(self, order: Order, now: datetime) -> float:
+        """What borrowing the shares has cost by the time a short is closed."""
+        shorts = (held for held in self.positions()
+                  if held.symbol == order.symbol and held.side == "short")
+        held = next(shorts, None)
+        if held is None:
+            return 0.0
+        days = (now - held.opened).total_seconds() / 86400
+        rate = self.settings.borrow_fee_annual_pct[order.tier] / 100
+        return held.qty * held.entry_price * rate * days / 365
+
     def submit(self, order: Order, quote: Quote, now: datetime) -> str:
-        slip = self.settings.slippage_pct / 100
+        # Fill at the worse side of the quote, plus some slippage.
+        slippage = self.settings.slippage_pct / 100
         buying = order.side in ("buy", "cover")
-        price = quote.ask * (1 + slip) if buying else quote.bid * (1 - slip)
-        fee = 0.0
-        if order.side == "cover":
-            held = next(
-                (p for p in self.positions() if p.symbol == order.symbol and p.side == "short"),
-                None,
-            )
-            if held:
-                days = (now - held.opened).total_seconds() / 86400
-                rate = self.settings.borrow_fee_annual_pct[order.tier] / 100
-                fee = held.qty * held.entry_price * rate * days / 365
+        price = quote.ask * (1 + slippage) if buying else quote.bid * (1 - slippage)
+        fee = self._borrow_fee(order, now) if order.side == "cover" else 0.0
+
+        # The order and its fill are saved together.
         with self.ledger.atomic():
             if not self.ledger.add_order(order, self.mode, now):
                 return "duplicate"
